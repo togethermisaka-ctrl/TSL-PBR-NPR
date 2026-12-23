@@ -14,7 +14,13 @@
 > [!WARNING]
 > **铁律（已写入 `CLAUDE.md` 与 `BENCHMARK.md`）**：**下界（MToon）不再作为优化目标**，仅保留为 CI 防倒退底线。本项目 100% 的视觉 QA 与迭代精力只对标**上界——Blender 社区次世代二游 PBR-NPR 渲染与商业二游实机画质**。以下对比图常驻首页，**时刻警醒当前渲染与行业天花板的真实差距**。
 
-### 1. 二游角色视觉对比：Blender 社区上界 vs 当前 TSL-PBR-NPR（实机 Golden）
+### 1. 同模型硬碰硬：原神 · 芙宁娜 & 鸣潮 · 守岸人（Blender Cycles 上界 vs TSL-PBR-NPR WebGPU）
+
+![Blender Cycles vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
+
+> *说明：同一套角色网格与贴图（原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库），同机位（半身 / 全身）、同主光方位（`Az=45°, El=25°`）。一眼可见差距：TSL-PBR-NPR 当前画面偏平、缺乏 Blender Cycles 级别的体积暗部层次、发丝投影与服饰 PBR 质感，且描边在内轮廓与发丝处仍有脏点/断线。*
+
+### 2. 社区二游着色器上界（EEVEE / Cycles ToonRay）vs 当前 TSL-PBR-NPR Golden
 
 | Blender 社区二游上界（EEVEE Make Toon） | Blender 社区二游上界（Cycles `ToonRay`） |
 | :---: | :---: |
@@ -26,13 +32,13 @@
 | <img src="./tests/visual/golden/lt02-az45.png" width="210" alt="TSL-PBR-NPR lt02-az45" /> | <img src="./tests/visual/golden/lt02-az90.png" width="210" alt="TSL-PBR-NPR lt02-az90" /> | <img src="./tests/visual/golden/lt03-near.png" width="210" alt="TSL-PBR-NPR lt03-near" /> | <img src="./tests/visual/golden/lt01-neon.png" width="210" alt="TSL-PBR-NPR lt01-neon" /> |
 | *轮廓线虚线蚁咬、发丝天使环锯齿块状* | *`az=90°` 面部正中出现硬垂直劈裂线* | *眼白发粉脏污、透视眉左右不对称、轮廓断线* | *缺少干净 Depth Rim，夜景霓虹辉光不足* |
 
-### 2. 物理 PBR 上界对照：Colab T4 Blender Cycles OptiX vs 当前 TSL-PBR-NPR
+### 3. 物理 PBR 上界对照：Colab T4 Blender Cycles OptiX vs 当前 TSL-PBR-NPR
 
 | Blender 4.2.3 LTS Cycles OptiX 实跑上界（Colab T4） | 当前 TSL-PBR-NPR 实机 PBR 标定场（存在破损项） |
 | :---: | :---: |
 | <img src="./docs/images/blender_upper_bound_t4.png" width="460" alt="Blender 4.2.3 Cycles OptiX Upper Bound on Colab T4" /><br><sub>*注：Row 1 (`pbr_ref`) 为 Cycles OptiX 物理 PBR 基准（ΔE 8.94–11.69，0% 过曝）；Row 2–3 (`wuwa_gw`/`genshin_v34`) 为无角色贴图的着色器球模板冒烟测试，仅用于节点管线连通性验证。*</sub> | <img src="./tests/visual/golden/lookdev.png" width="210" alt="TSL-PBR-NPR lookdev" /> <img src="./tests/visual/golden/pbr04.png" width="210" alt="TSL-PBR-NPR pbr04" /><br><img src="./tests/visual/golden/pbr07.png" width="210" alt="TSL-PBR-NPR pbr07" /> <img src="./tests/visual/golden/pbr05.png" width="210" alt="TSL-PBR-NPR pbr05" /><br><sub>*`lookdev` 金属下半球死黑、`pbr04` 第3列斑马条纹撕裂、`pbr07` 蓝球 90° 象限撕裂、`pbr05` 绒面发黑斑驳*</sub> |
 
-### 3. 当前 Top 5 视觉差距红榜（以视觉 QA 8.5 分为及格线，当前综合 3.5/10）
+### 4. 当前 Top 5 视觉差距红榜（以视觉 QA 8.5 分为及格线，当前综合 3.5/10）
 
 1. **轮廓线“虚线蚁咬”与 Depth Rim 缺失（2.5/10）**：即便在纯灰模 `lt05-gray.png` 中发丝与轮廓仍大面积出现虚线断层（描边外扩/深度偏移缺陷），且 `lt01-neon`/`lt07-back` 缺乏干净的二游屏幕空间边缘光。
 2. **面部 `az=90°` 中线硬劈裂与眼部脏污（3.5/10）**：正侧光时 Face SDF/法线镜像翻转不连续导致脸上出现刀切般垂直分界线；近景眼白泛粉、透视刘海与眉毛表现不稳。
@@ -76,7 +82,7 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 | DrawCall ≤ 60 / 角色（含阴影与后处理） | ✅ 51 / 52 / 56 |
 | NVIDIA FLIP 基线（27 视图，LT-01~08、PBR 资产 + WebGL2）、GitHub Actions | ✅ |
 | 上下界基准：下界仅留作 CI 底线；上界（Blender Cycles OptiX + 社区二游渲染对比）已挂入首页并建档至 [BENCHMARK.md](./BENCHMARK.md) | ✅ 上界对照已就位，持续逼近 |
-| 真机帧率与 GPU 预算（VERIFICATION 5.2） | ⬜ 只有软件渲染环境，待真机测 |
+| 真机帧率与 GPU 预算（VERIFICATION 5.2） | ✅ Colab Tesla T4 真硬件 WebGPU 实测：1080p 单角色 **89–106 GPU FPS**（9.4–11.2ms，`post` 占 ~46%），10/10 GPU 套件 PASS，26/27 `--cross` FLIP PASS |
 | AI 贴图（nano banana 3）| 实测结论见 [tests/nano](./tests/nano/README.md)；发梢、睫毛、蕾丝测试件与两张 SDF 已接入 |
 
 **实现与下文蓝图不同的地方**（蓝图照抄会出错，以代码为准）：
