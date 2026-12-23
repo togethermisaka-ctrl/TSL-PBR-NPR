@@ -5,7 +5,8 @@
 > - **Agent 开工总装与排雷规格**：[PREFLIGHT.md](./PREFLIGHT.md)（2026 锁死依赖与 TSL 排雷、零日历排期的 Wave 0–4 DAG、资产/平滑法线/KTX2+Meshopt、5-Pass 透明与 MRT 防崩、内存治理与 Worker 化）
 > - **验收与验证圣经**：[VERIFICATION.md](./VERIFICATION.md)（Tier-1/Tier-2 `[GPU-WIP]` 双层门禁、8 项试金石测试、PBR-01~08 + 白炉测试、12 项 Debug View、Playwright + NVIDIA FLIP 视觉回归与 M0→M5 门禁）
 > - **上下界夹逼基准**：[BENCHMARK.md](./BENCHMARK.md)（下界 `three-vrm` MToon 3.7.0 同机位同灯光实测对照与上界评估方法）
-> - **Colab GPU CLI 基准手册**：[COLAB_BENCHMARK.md](./COLAB_BENCHMARK.md)（官方 `google-colab-cli` 一键在远端 T4/L4/A100 跑 Tier-2 GPU 门禁 + MToon 下界 + Blender 上界）
+> - **Colab GPU CLI 基准手册**：[COLAB_BENCHMARK.md](./COLAB_BENCHMARK.md)（官方 `google-colab-cli` 一键在远端 T4/L4/A100 跑 Tier-2 GPU 门禁 + Blender 上界）
+> - **实测基准与深度审计报告**：[原神/鸣潮上界视觉基准](./docs/UPPER_BOUND_ANIME_BENCHMARK.md) · [Colab Tesla T4 真硬件 WebGPU 报告](./docs/COLAB_T4_HARDWARE_BENCHMARK.md) · [核心着色器审计](./docs/AUDIT_CODEX.md) · [视觉 QA 深度审计](./docs/AUDIT_VISUAL_QA_CODEX.md)
 
 ---
 

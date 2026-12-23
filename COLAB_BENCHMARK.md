@@ -78,3 +78,27 @@ colab stop -s tsl-bench
 3. **检查 Shell 退出码**：IPython `!cmd` 不会在 shell 返回非 0 时抛异常；请用 `colab ssh -s <name> -- '<cmd>'` 或在 Python 脚本里用 `subprocess.run(..., check=True)`。
 4. **GPU 档位回退**：支持 `--gpu T4|L4|G4|A100|H100`；若某档位返回 `400`（无配额），自动降级到 `--gpu T4`。
 5. **跑完必 `stop`**：持久化会话只要 Kernel 活着就会持续消耗算力积分，任务结束必须 `colab stop -s <name>`（或 `colab stop --all`）。
+
+---
+
+## 6. Colab 无头真硬件 NVIDIA Vulkan / WebGPU 必配修复（已于 Tesla T4 实测通过）
+
+默认 Colab 容器缺失 Vulkan ICD JSON 且 `tests/gpu/harness.mjs` 默认走 SwiftShader，直接运行会退回软件渲染。要跑通**真硬件 NVIDIA Vulkan/WebGPU**：
+
+```bash
+# 1. 写入 NVIDIA Vulkan ICD 与 GLVND EGL 配置（修复 vulkaninfo "Found no drivers!"）
+sudo mkdir -p /etc/vulkan/icd.d /usr/share/glvnd/egl_vendor.d
+cat <<'EOF' | sudo tee /etc/vulkan/icd.d/nvidia_icd.json
+{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib64-nvidia/libGLX_nvidia.so.0","api_version":"1.4.312"}}
+EOF
+cat <<'EOF' | sudo tee /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib64-nvidia/libEGL_nvidia.so.0"}}
+EOF
+
+# 2. 确保 playwright 位于 node_modules（npx playwright install 不会写入 node_modules）
+npm install --no-save playwright
+```
+
+- **Chromium 启动参数必须包含 `--disable-vulkan-surface`**（缺少该参数会导致 WebGPU 静默回退 SwiftShader）：
+  `['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-vulkan-surface', '--no-sandbox']`
+- 完整 Tesla T4 实测报告（10/10 GPU 套件 PASS、26/27 `--cross` FLIP PASS、1080p 89–106 GPU FPS）见 [docs/COLAB_T4_HARDWARE_BENCHMARK.md](./docs/COLAB_T4_HARDWARE_BENCHMARK.md)。
