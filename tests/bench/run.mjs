@@ -8,11 +8,11 @@ const OUT = new URL('./out/', import.meta.url).pathname, N = 256;
 mkdirSync(OUT, { recursive: true });
 const h = await start();
 try {
-  await Promise.all(['pixiv-sample', 'seed-san'].flatMap((m) => ['ours', 'mtoon'].map((w) => [m, w])).map(async ([model, who]) => {
+  await Promise.all(['pixiv-sample', 'seed-san'].flatMap((m) => ['ours', 'mtoon', 'mtoon-matched'].map((w) => [m, w])).map(async ([model, who]) => {
     const { page, errors } = await h.open(`model=${model}`, [N, N]);
     await page.evaluate(async ([m, w]) => {
       __app.U.perspRemoval.value = 0; // 让材质 ID 遮罩对两边都成立
-      if (w === 'mtoon') window.__mtoon = await (await import('/tests/bench/mtoon.ts')).mountMToon(__app.engine, `/assets/${m}.vrm`);
+      if (w !== 'ours') window.__mtoon = await (await import('/tests/bench/mtoon.ts')).mountMToon(__app.engine, `/assets/${m}.vrm`, w === 'mtoon-matched');
     }, [model, who]);
     const go = async (name, c = {}) => {
       await page.evaluate(async (c) => {
@@ -28,7 +28,7 @@ try {
       await page.screenshot({ path: `${OUT}${model}_${name}_${who}.png` });
     };
     const mask = async (name) => {
-      if (who === 'mtoon') return;
+      if (who !== 'ours') return;
       writeFileSync(`${OUT}${model}_${name}.json`, JSON.stringify(await page.evaluate(async (N) => {
         const e = __app.engine; e.pipeline.renderScene();
         const p = await e.renderer.readRenderTargetPixelsAsync(e.pipeline.opaque, 0, 0, N, N, 2);

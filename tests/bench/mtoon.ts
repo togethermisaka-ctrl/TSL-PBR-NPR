@@ -1,4 +1,5 @@
-// 下界参照：pixiv three-vrm 自带的 MToon（含描边），与我们同一模型、姿势、机位、主光、投影和 HDRI。
+// 下界参照：pixiv three-vrm 自带的 MToon（含描边），与我们同一模型、姿势、机位、灯光。
+// matchShadows：接收投影的网格与我们一致（我们的脸走 SDF、头发自投影太碎，都不接收）；否则全部接收。
 // 输出按 three-vrm 官方示例：不做色调映射，没有后处理。
 import * as THREE from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -6,7 +7,7 @@ import { MToonMaterialLoaderPlugin, VRMLoaderPlugin, VRMUtils, type VRM } from '
 import { MToonNodeMaterial } from '@pixiv/three-vrm/nodes';
 import type { Engine } from '../../src/engine/Engine';
 
-export async function mountMToon(engine: Engine, url: string) {
+export async function mountMToon(engine: Engine, url: string, matchShadows = false) {
   const loader = new GLTFLoader();
   loader.register((p: any) => new VRMLoaderPlugin(p, { mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(p, { materialType: MToonNodeMaterial as any }) }));
   const vrm = (await loader.loadAsync(url)).userData.vrm as VRM;
@@ -26,6 +27,11 @@ export async function mountMToon(engine: Engine, url: string) {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     m.castShadow = m.receiveShadow = true;
+    if (matchShadows) {
+      const part = engine.character!.parts.find((p) => p.mesh.name === m.name && p.mesh.parent?.name === m.parent?.name);
+      if (!part) throw new Error(`找不到对应网格：${m.name}`);
+      m.receiveShadow = part.mesh.receiveShadow;
+    }
     m.frustumCulled = false;
     for (const x of [m.material].flat()) types.add(x.type + ((x as any).isMToonNodeMaterial ? ':MToon' : ''));
   });
