@@ -13,9 +13,16 @@ npm run assets     # 下载测试角色与 HDRI 到 public/assets（约 30 MB，
 npm run dev        # 打开终端里显示的地址
 npm test           # 数学与资产单测
 npm run test:gpu   # 真实 WebGPU 渲染 + HDR 读回门禁（需要 playwright；可加套件名只跑一部分）
+npm run test:visual  # NVIDIA FLIP 视觉回归（先 pip install -r tests/visual/requirements.txt）
+npm run compress     # KTX2 + Meshopt，输出 public/assets/compressed，不动原文件
+node scripts/export-face-template.mjs pixiv-sample 2048   # 导出脸部绘制模板（面板里也有按钮）
 ```
 
-URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|classic|rim|back|neon`、`?forceWebGL=1`。
+URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|classic|rim|back|neon`、`?forceWebGL=1`、`?sdf=/xx.png`（换脸部阴影图）、`?sdf=none`（强制程序化）。
+
+**手绘 Face SDF**：导出模板后在正投影脸上画灰度图，值 = 该点刚变暗时主光偏离正面的角度（白 = 180°，也可选 90° 制），按光从**图像左侧**来画，另一侧自动镜像。面板“脸部阴影 SDF”可直接导入预览，支持反相和左右翻转。
+
+**更新 FLIP 基线**：`npm run test:visual -- --update`，逐张看过再提交。同环境门槛 Mean ≤ 0.015、P95 ≤ 0.05、Max ≤ 0.25；换硬件或驱动用 `--cross`。
 
 | 模块 | 状态 |
 | :--- | :--- |
@@ -24,9 +31,14 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 | Face SDF、Kajiya-Kay、刘海投影、透视刘海、眼球视差焦散、描边、Depth Rim、GT Tonemap、Selective Bloom | ✅ |
 | 角色自动分类、头部轴校准、平滑法线、去透视、眨眼 / 呼吸 / 视线 / SpringBone | ✅ |
 | 5 套 TOD、标定场、12 项 Debug View、调参面板 | ✅ |
-| 2D Ramp LUT、发梢双 Pass、薄纱双 Pass、角色自阴影 | ⬜ |
-| KTX2 / Meshopt 压缩、NVIDIA FLIP 基线、真机性能预算、CI 工作流 | ⬜ |
-| 手绘 Face SDF 贴图接入（目前用程序化阈值场，正投影到任意脸） | ⬜ |
+| 2D Ramp LUT、发梢双 Pass、薄纱双 Pass、角色自阴影 | ✅ |
+| 手绘 Face SDF 导入 / 模板导出（pixiv 示例与 Seed-san 自带一张，其余角色用程序化阈值场） | ✅ |
+| KTX2 / Meshopt 压缩：几何与 VRM 数据无损，角色贴图显存 -75% | ✅ 仅脚本，默认仍加载原模型 |
+| 性能面板：按 Pass 的 GPU 耗时、DrawCall、三角形、贴图显存 | ✅ |
+| DrawCall ≤ 60 / 角色（含阴影与后处理） | ✅ 51 / 52 / 56 |
+| NVIDIA FLIP 基线（20 视图，LT-01~08 + WebGL2）、GitHub Actions | ✅ |
+| 真机帧率与 GPU 预算（VERIFICATION 5.2） | ⬜ 只有软件渲染环境，待真机测 |
+| AI 贴图（nano banana 3）| 实测结论见 [tests/nano](./tests/nano/README.md)；发梢、睫毛、蕾丝测试件与两张 SDF 已接入 |
 
 **实现与下文蓝图不同的地方**（蓝图照抄会出错，以代码为准）：
 
@@ -35,6 +47,7 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 3. 原语 6 的 `M_light` 在正背光时恒为 0，需按背光程度放宽。
 4. 原语 7 逐通道 GT 在 E=4 时色相最多偏 39°，达不到 VERIFICATION 4.3 的 12° 门禁；改为 90% 保色相缩放 + 10% 逐通道。
 5. 野生模型没有发丝切线，天使环改用头部球面法线推导切线。
+6. VRM 常按部件各带一份 skin，直接画会超 DrawCall 预算；投影体与同贴图描边按并集骨架合批（`mergeParts.ts`），画面不变。
 
 测试角色：VRM1_Constraint_Twist_Sample © 2022 pixiv Inc.；Seed-san © VirtualCast, Inc.。HDRI：Poly Haven（CC0）。
 

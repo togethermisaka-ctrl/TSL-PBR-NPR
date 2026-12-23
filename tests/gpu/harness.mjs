@@ -11,7 +11,7 @@ export async function start() {
   const server = await createServer({ server: { port: 0, host: 'localhost', hmr: false }, logLevel: 'error' });
   await server.listen();
   const base = `http://localhost:${server.httpServer.address().port}`;
-  const browser = await chromium.launch({ args: [
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: [
     '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
     '--use-angle=vulkan', '--use-webgpu-adapter=swiftshader', '--disable-vulkan-surface',
   ] });
