@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "compress": "node scripts/compress-assets.mjs",
     "test": "vitest run",
-    "test:gpu": "node tests/gpu/run.mjs"
+    "test:gpu": "node tests/gpu/run.mjs",
+    "test:visual": "node tests/visual/run.mjs"
   },
   "dependencies": {
     "@pixiv/three-vrm": "3.7.0",

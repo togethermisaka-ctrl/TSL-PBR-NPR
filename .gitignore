@@ -6,3 +6,4 @@ tests/gpu/out/
 tests/nano/out/
 tests/nano/in/
 __pycache__/
+tests/visual/out/

@@ -1,0 +1,69 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 与基线同一 Chromium（159）。升级时要重新生成并人工确认 tests/visual/golden
+  PLAYWRIGHT: 1.63.0
+
+jobs:
+  unit:
+    # 同仓库 PR 已由 push 触发，不重复跑
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  gpu:
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 材质与预设, run: 'npm run test:gpu -- presets extremes chart gray seam' }
+          - { name: 转光, run: 'npm run test:gpu -- turntable' }
+          - { name: 降级与性能, run: 'npm run test:gpu -- webgl2 perf' }
+          - { name: 压缩, run: 'npm run test:gpu -- compressed' }
+          - { name: FLIP, run: 'npm run test:visual', visual: true }
+    name: gpu (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        if: matrix.visual
+        with: { python-version: '3.12' }
+      - if: matrix.visual
+        run: pip install -r tests/visual/requirements.txt
+      - run: npm ci
+      # 浏览器只在 CI 里装，不写进 package.json（开发容器自带同版本）
+      - run: npm install --no-save playwright@$PLAYWRIGHT && npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        with:
+          path: public/assets
+          key: assets-${{ hashFiles('scripts/fetch-assets.mjs') }}
+      - run: npm run assets
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failure-${{ strategy.job-index }}
+          path: |
+            tests/gpu/out
+            tests/visual/out
+          if-no-files-found: ignore
