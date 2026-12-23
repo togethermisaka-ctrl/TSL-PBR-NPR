@@ -1,3 +1,5 @@
+> **Blender 学习入口**　先读 [流萤复现与 TSL 对照](docs/BLENDER_STUDY.md)。从项目根目录执行 `bash scripts/blender/colab.sh tests/bench/out/firefly-001`，每次更换输出目录。旧 21 张成片全部撤出正式上界。自动检查最多返回 `REVIEW_REQUIRED`。学习样本与正式上界分开。
+
 ## 在本环境运行 WebGPU / TSL
 
 容器没有 GPU，WebGPU 只能通过 SwiftShader 软件渲染。验证 WebGPU 或 three.js TSL 代码时遵守以下规则：

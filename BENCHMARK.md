@@ -1,4 +1,6 @@
 # BENCHMARK.md — 上界对标与夹逼基准
+> **Blender 学习入口**　先读 [流萤复现与 TSL 对照](docs/BLENDER_STUDY.md)。从项目根目录执行 `bash scripts/blender/colab.sh tests/bench/out/firefly-001`，每次更换输出目录。旧 21 张成片全部撤出正式上界。自动检查最多返回 `REVIEW_REQUIRED`。学习样本与正式上界分开。
+
 
 > [!IMPORTANT]
 > **核心铁律（上界优先 + 原生社区管线 + 正常 NPR 视觉 QA 准入）**：
@@ -10,7 +12,7 @@
 | 参照 | 用什么 | 定位与状态 |
 | :-- | :-- | :-- |
 | 下界（防退步底线） | pixiv three-vrm 3.7.0 自带的 MToon | ✅ 已实测（仅防退步，不再作为优化目标） |
-| **核心可控上界（白盒定量）** | **Blender 4.2+ Cycles OptiX + 社区二游 PBR-NPR 节点工程**（同角色、同机位、同 HDRI、同光向，已预置于 Drive `tsl-benchmark/upper-bound-blender/`） | 🔄 Colab T4 已跑通 `pbr_ref` 首轮物理上界（ΔE `8.94~11.69`、过曝 `0.00%`）；下一轮导入完整二游角色跑同构对标 |
+| **核心可控上界（白盒定量）** | **Cycles OptiX 物理参考与社区原生 NPR 参考分开渲染**（同角色、同机位、同 HDRI、同光向，已预置于 Drive `tsl-benchmark/upper-bound-blender/`） | 🔄 Colab T4 已跑通 `pbr_ref` 首轮物理上界（ΔE `8.94~11.69`、过曝 `0.00%`）；下一轮导入完整二游角色跑同构对标 |
 | **终极审美上界** | 商业次世代二游实机画面（《终末地》/《绝区零》/《鸣潮》） | ⬜ 待素材（用于盲测与终极色域/质感锚定） |
 
 **在上界测完之前，不对外说“达到二游几成水平”。** 目前没有数据支持任何这样的数字。

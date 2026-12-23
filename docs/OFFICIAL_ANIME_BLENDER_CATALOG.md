@@ -1,4 +1,6 @@
-# 全网正统官方二游角色 Blender 完整渲染工程总库（零二创缝合怪）
+# 社区 Blender 工程与资产候选目录（未逐项认证）
+
+> 旧条目中的“官方”“开箱即渲”和兼容版本为待验证线索。先读 [已复现的学习流程](BLENDER_STUDY.md)。模型身份、节点完整性和成片视觉必须分别验收。
 
 > **收录红线**：100% 官方原版角色模型与比例（原神 / 崩铁 / 鸣潮 / 绝区零 / 明日方舟：终末地 / 少前2 / 战双 / 碧蓝档案），**严禁收录任何二创缝合怪、恶搞改模或 R18/NSFW 魔改 Rig**。
 > 所有商业角色资产仅存放在用户私有 Google Drive `tsl-benchmark/`，严禁提交至公开 Git 仓库。
@@ -28,7 +30,7 @@
 | :--- | :--- | :--- | :--- |
 | **原神 (Genshin)** | **`zeroruka/GI-Assets`**（及 `m4urlclo0/GI-Assets`） | **108 个官方原版 `.fbx`**（芙宁娜 / 雷电将军 / 胡桃 / 纳西妲 / 玛薇卡 / 阿蕾奇诺 / 丝柯克等）+ 完整 `Diffuse / Lightmap / Normalmap / Shadow_Ramp / FaceLightmap / MetalMap` | `git clone --filter=blob:none --no-checkout --depth 1 https://github.com/zeroruka/GI-Assets.git && cd GI-Assets && git sparse-checkout set "Models/Characters/Furina" && git checkout` |
 | **崩坏：星穹铁道 (HSR)** | **`m4urlclo0/AnimeGame-Assets`** | 全角色官方原版 `.fbx`（流萤 / 黄泉 / 卡芙卡 / 知更鸟 / 花火 / 三月七等）+ `Color / LightMap / Warm&Cool Ramp / FaceMap / ExpressionMap / Material JSON` | `git clone --filter=blob:none --no-checkout --depth 1 https://github.com/m4urlclo0/AnimeGame-Assets.git && cd AnimeGame-Assets && git sparse-checkout set "Assets/Characters/Firefly" && git checkout` |
-| **绝区零 (ZZZ)** | **`baisha499/baisha-3d-models`** | **123 个官方原版 `.glb`**（星见雅 / 艾莲 / 简 / 柏妮思 / 凯撒 / 妮可 / 安比 / 铃 / 哲等，4–11 MB/个） | `curl -L -o miyabi.glb "https://raw.githubusercontent.com/baisha499/baisha-3d-models/main/models/hoshimi-miyabi/model.glb"` |
+| **绝区零 (ZZZ)** | 历史 baisha499 GLB 样本 | 已检查的六份旧文件为 ZZG1 头 | 禁止作为标准 GLB 导入。另查原作者 PMX 或带材质的完整工程 |
 | **鸣潮 (WuWa)** | **`ZaneAtega/Three-js-Anime-Shader`** | 官方 UE4 解包 `.fbx` + 完整 `_D / _N / _ID / _HM / _HET / _LD / _FTM`（守岸人 / 尤诺 / 奥古斯塔 / 嘉贝莉娜 / 爱弥斯 / 德妮亚等） | `git sparse-checkout set "/assets/models/Shorekeeper.fbx" "/assets/models/textures/Shorekeeper/"` |
 | **四游合集 (官方 MMD)** | **`Phoshco/gi`** (169) · **`Phoshco/hsr`** (114) · **`Phoshco/zzz`** (82) · **`Phoshco/ww`** (76) | **441 个官方 MMD `.pmx` + 贴图**（源自 `Phoshco/model-viewer` 官方清单一一核验） | `git clone --filter=blob:none --no-checkout --depth 1 https://github.com/Phoshco/gi.git && cd gi && git sparse-checkout set "chars/Albedo" && git checkout` |
 

@@ -1,4 +1,6 @@
 # COLAB_BENCHMARK.md — Agent 一键使用 `google-colab-cli` 在远端 GPU 跑 Benchmark 指南
+> **Blender 学习入口**　先读 [流萤复现与 TSL 对照](docs/BLENDER_STUDY.md)。从项目根目录执行 `bash scripts/blender/colab.sh tests/bench/out/firefly-001`，每次更换输出目录。旧 21 张成片全部撤出正式上界。自动检查最多返回 `REVIEW_REQUIRED`。学习样本与正式上界分开。
+
 
 > 本指南面向 **Claude Code / Antigravity / 任意终端 Agent** 与开发者：使用官方 **`google-colab-cli`**（`uv tool install google-colab-cli`），无需打开浏览器，直接从命令行申请 Colab GPU（`T4` / `L4` / `A100` / `H100`），跑完 **Tier-2 Hardware GPU 门禁 + 下界 MToon 对照 + NVIDIA FLIP 视觉回归 + Blender 4.x 上界渲染**，并把结果拉回本地。
 
@@ -66,7 +68,7 @@ colab stop -s tsl-bench
 * `TSL-PBR-NPR-main.tar.gz`：工程代码快照
 * `colab_tsl_benchmark.ipynb`：可直接双击在 Colab Web 打开的交互式 Notebook
 * `scripts/blender_render_upper_bound.py`：Blender 4.x 无头上界渲染脚本（同 FOV / 同 HDRI / 360° 转光）
-* `upper-bound-blender/`：5 个开源二游 PBR-NPR Blender 工程（原神 / 崩铁 / 绝区零 / 鸣潮 `Gathering Wives` / `LSCherry`）
+* `upper-bound-blender/`：社区模板、导入工具及 STUDY 学习工程。模板需独立验证，不能默认交给 Cycles
 * `assets/models/Seed-san.vrm`、`assets/models/pbr/*.glb`（7 个 Khronos 校准球）、`assets/hdri/*.hdr`（5 套 Poly Haven 1K HDRI）
 
 ---
@@ -77,7 +79,7 @@ colab stop -s tsl-bench
 2. **禁止在 Agent 非 TTY 环境中调用交互式命令**：绝不运行 `colab repl`、无参数的 `colab ssh`、`colab auth` 或 `colab drivemount`（它们依赖人类 TTY，会直接卡死）。
 3. **检查 Shell 退出码**：IPython `!cmd` 不会在 shell 返回非 0 时抛异常；请用 `colab ssh -s <name> -- '<cmd>'` 或在 Python 脚本里用 `subprocess.run(..., check=True)`。
 4. **GPU 档位回退**：支持 `--gpu T4|L4|G4|A100|H100`；若某档位返回 `400`（无配额），自动降级到 `--gpu T4`。
-5. **跑完必 `stop`**：持久化会话只要 Kernel 活着就会持续消耗算力积分，任务结束必须 `colab stop -s <name>`（或 `colab stop --all`）。
+5. **跑完必 `stop`**：持久化会话只要 Kernel 活着就会持续消耗算力积分，任务结束必须 `colab stop -s <name>`，不得停止其他会话。
 
 ---
 
