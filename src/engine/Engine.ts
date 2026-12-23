@@ -213,6 +213,9 @@ export class Engine {
     this.scene.environmentIntensity = ibl;
     // iblIrradiance 约定为 π × 辐射度
     U.envIrradiance.value.copy(this.envAverage).multiplyScalar(ibl * Math.PI);
+    // 主光与环境的反射亮度（白色漫反射）。乘 4：标准预设都饱和到 1，补光始终少于实际入射光（0.18×4 < 1）
+    const lum = (c: THREE.Color) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    U.sceneLight.value = Math.min(1, 4 * (lum(U.keyColor.value) + lum(this.envAverage) * ibl));
     U.outlineLight.value.copy(U.keyColor.value).multiplyScalar(0.7).add(this.envAverage.clone().multiplyScalar(ibl));
   }
 

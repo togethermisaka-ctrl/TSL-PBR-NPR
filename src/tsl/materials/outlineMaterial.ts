@@ -55,7 +55,7 @@ export class OutlineMaterial extends MeshBasicNodeMaterial {
     const styled = k.skin ? skinInk
       : skinReference ? mix(otherInk, skinInk, skinMask(base, skinReference)) : otherInk;
     const col = sat.mul(styled).mul(U.outlineLight);
-    self.colorNode = vec4(col, tex.a);
+    self.colorNode = vec4(col, tex.a.mul(src.opacity ?? 1));
 
     const nVary = varying(nView);
     self.outputNode = Fn(() => {

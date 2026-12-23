@@ -23,7 +23,9 @@ if not any(golden.glob("*.png")):
     sys.exit("没有基线，先运行 npm run test:visual -- --update")
 env = [json.loads((d / "env.json").read_text()) for d in (golden, out)]
 if env[0] != env[1]:
-    print(f"注意：渲染环境与基线不同 {env[0]} → {env[1]}")
+    print(f"渲染环境与基线不同 {env[0]} → {env[1]}")
+    if not cross:
+        sys.exit("同环境门槛不适用：换硬件用 --cross；升级浏览器请重新生成基线并逐张确认")
 failed, rows = 0, {}
 for n in names:
     a, b = golden / f"{n}.png", out / f"{n}.png"

@@ -28,6 +28,7 @@ export const U = {
   celMid: uniform(0.0),
   selfShadow: uniform(0.85),
   indirectMin: uniform(new Color(0.15, 0.15, 0.18)),
+  sceneLight: uniform(1), // 0..1，场景里有没有光；黑场景里暗部补光必须归零
   giEqualization: uniform(0.9),
   faceContrast: uniform(1),
   faceClamp: uniform(0.9),

@@ -2,7 +2,7 @@
 """
 Remote Colab GPU Benchmark Runner for TSL-PBR-NPR.
 Designed to be invoked via:
-  colab run --gpu L4 scripts/colab-bench.py -- --suite all
+  colab run --gpu T4 scripts/colab-bench.py -- --suite all
   colab exec -s tsl-bench -f scripts/colab-bench.py
 """
 import argparse
@@ -25,9 +25,19 @@ def run(cmd, cwd=None, env=None):
     subprocess.run(cmd, shell=True, check=True, cwd=cwd, env=merged_env)
 
 
+# Colab 缺少这两个描述文件，Chromium 会退回软件渲染
+DRIVERS = {
+    "/etc/vulkan/icd.d/nvidia_icd.json": '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib64-nvidia/libGLX_nvidia.so.0","api_version":"1.4.312"}}',
+    "/usr/share/glvnd/egl_vendor.d/10_nvidia.json": '{"file_format_version":"1.0.0","ICD":{"library_path":"/usr/lib64-nvidia/libEGL_nvidia.so.0"}}',
+}
+HW = {"HW_GPU": "1"}  # tests/gpu/harness.mjs：用真硬件，检测到软件渲染就报错
+
+
 def ensure_node_and_repo(repo_url: str, branch: str):
-    # Check GPU availability
-    run("nvidia-smi || true")
+    run("nvidia-smi")
+    for path, text in DRIVERS.items():
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(text)
 
     # Ensure Node 20+
     node_ok = subprocess.run("node -v", shell=True, capture_output=True, text=True)
@@ -41,7 +51,7 @@ def ensure_node_and_repo(repo_url: str, branch: str):
 
     run("npm ci", cwd=WORK_DIR)
     run("pip install -q -r tests/visual/requirements.txt", cwd=WORK_DIR)
-    run("npx playwright install --with-deps chromium", cwd=WORK_DIR)
+    run("npm install --no-save playwright && npx playwright install --with-deps chromium", cwd=WORK_DIR)
     run("npm run assets", cwd=WORK_DIR)
 
 
@@ -53,13 +63,13 @@ def run_suites(suite: str):
         run("npm test", cwd=WORK_DIR)
 
     if suite in ("all", "gpu"):
-        run("npm run test:gpu", cwd=WORK_DIR)
+        run("npm run test:gpu", cwd=WORK_DIR, env=HW)
 
     if suite in ("all", "visual"):
-        run("npm run test:visual", cwd=WORK_DIR, env={"PYTHON": py})
+        run("npm run test:visual -- --cross", cwd=WORK_DIR, env=HW | {"PYTHON": py})
 
     if suite in ("all", "lower"):
-        run("npm run bench:lower", cwd=WORK_DIR, env={"PYTHON": py})
+        run("npm run bench:lower", cwd=WORK_DIR, env=HW | {"PYTHON": py})
         bench_out = WORK_DIR / "tests" / "bench" / "out"
         if bench_out.exists():
             dst = REPORT_DIR / "lower_mtoon"

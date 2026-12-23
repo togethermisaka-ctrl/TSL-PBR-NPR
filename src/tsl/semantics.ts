@@ -6,7 +6,7 @@ import type { RampRow } from './style';
  * 加载器负责把任意来源的模型归到这些语义上；表里不出现角色或游戏名。
  */
 export type MatKind =
-  | 'face' | 'skin' | 'hair' | 'iris' | 'eye' | 'eyeHighlight' | 'brow'
+  | 'face' | 'skin' | 'hair' | 'iris' | 'eye' | 'sclera' | 'eyeHighlight' | 'brow'
   | 'cloth' | 'metal' | 'patent' | 'stocking' | 'glass' | 'veil';
 
 export interface Surface {
@@ -40,7 +40,7 @@ export interface Surface {
   hairShadow?: boolean;
   /** 发丝高光 */
   strands?: boolean;
-  /** 内凹视差与焦散 */
+  /** 内凹视差与焦散（只作用在加载时认出的虹膜上，同一材质里的睫毛等不受影响） */
   parallax?: boolean;
   /** 正视透出肤色 */
   skinThrough?: boolean;
@@ -78,8 +78,10 @@ export const SURFACES: Record<MatKind, Surface> = {
     id: 3, roughness: 0.65, metalness: 0, specular: 0.1, ibl: 0.15, ramp: 'hair', rim: 1, strands: true, ignoreEmissive: true,
     veilsFace: true, blend: 'tips', outline: { width: 0.9, push: 4 },
   },
+  // iris = 只有虹膜的材质；eye = 虹膜与睫毛、高光画在一起；sclera = 单独的眼白
   iris: { id: 4, roughness: 0.3, metalness: 0, specular: 0, ibl: 0.05, ramp: 'eye', rim: 0, shade: 'head', parallax: true, overlay: true },
-  eye: { id: 5, roughness: 0.5, metalness: 0, specular: 0, ibl: 0.05, ramp: 'eye', rim: 0, clamp: true, shade: 'head', overlay: true },
+  eye: { id: 5, roughness: 0.5, metalness: 0, specular: 0, ibl: 0.05, ramp: 'eye', rim: 0, clamp: true, shade: 'head', parallax: true, overlay: true },
+  sclera: { id: 14, roughness: 0.5, metalness: 0, specular: 0, ibl: 0.05, ramp: 'eye', rim: 0, clamp: true, shade: 'head', overlay: true },
   eyeHighlight: { id: 6, roughness: 0.5, metalness: 0, specular: 0, ibl: 0, ramp: 'neutral', rim: 0, shade: 'head', glow: 0.8, overlay: true },
   brow: { id: 7, roughness: 0.8, metalness: 0, specular: 0, ibl: 0, ramp: 'eye', rim: 0, shade: 'head', overlay: true },
   cloth: {

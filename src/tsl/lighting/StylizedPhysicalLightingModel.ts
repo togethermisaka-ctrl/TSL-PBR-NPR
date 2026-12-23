@@ -2,7 +2,7 @@ import type { DataTexture, Texture } from 'three/webgpu';
 import {
   PhysicalLightingModel, attenuationColor, attenuationDistance, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, clearcoat,
   clearcoatNormalView, diffuseContribution, float, ior, length, log2, luminance, max, min, mix, modelWorldMatrix, normalView, normalWorld,
-  normalize, positionViewDirection, positionWorld, property, refract, roughness, saturate, screenSize, screenUV, select, specularColorBlended,
+  normalize, positionViewDirection, F_Schlick, dot, exp, sheen, sheenRoughness, positionWorld, property, refract, roughness, saturate, screenSize, screenUV, select, specularColorBlended,
   specularF90, textureBicubicLevel, texture, thickness, transmission, vec2, vec3, vec4, type N,
 } from '../compat';
 import { rampLit, sampleRamp } from '../nodes/toonRamp';
@@ -67,10 +67,18 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
     const dotNL = normalView.dot(L).toVar();
     const mod = o.diffuseMod ?? float(1);
 
+    // 界面反射与绒毛先拿走的能量，漫反射不能再用。背光面没有直接高光，不扣；
+    // 高光被材质语义压低多少，就少扣多少，保证「没反射出去的」仍留给漫反射
+    const H = normalize(L.add(positionViewDirection));
+    const F = F_Schlick({ f0: specularColorBlended, f90: specularF90, dotVH: saturate(dot(positionViewDirection, H)) });
+    const fiber: N = (this as any).sheen
+      ? max(sheen.r, max(sheen.g, sheen.b)).mul(max(sheenAlbedo(positionViewDirection), sheenAlbedo(L))) : float(0);
+    const left = (lit: N) => F.mul(o.specular ?? 1).mul(lit).oneMinus().mul(fiber.mul(lit).oneMinus());
+
     // 补光：不参与二分阴影，只给柔和的色彩包裹
     if (lightNode?.light?.userData.role === 'fill') {
       const wrap = clamp(dotNL.mul(0.6).add(0.4), 0, 1);
-      reflectedLight.directDiffuse.assign(diffuse0.add(diffuseContribution.mul(lightColor).mul(mod.mul(wrap.mul(wrap)).mul(1 / Math.PI))));
+      reflectedLight.directDiffuse.assign(diffuse0.add(diffuseContribution.mul(lightColor).mul(left(rampLit(dotNL.mul(0.5).add(0.5)))).mul(mod.mul(wrap.mul(wrap)).mul(1 / Math.PI))));
       return;
     }
 
@@ -89,7 +97,7 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
 
     let term: N = sampleRamp(o.ramp, u, o.row);
     if (o.skinMask) term = mix(term, sampleRamp(o.ramp, u, 'skin'), o.skinMask);
-    reflectedLight.directDiffuse.assign(diffuse0.add(diffuseContribution.mul(irradiance).mul(term).mul(mod)));
+    reflectedLight.directDiffuse.assign(diffuse0.add(diffuseContribution.mul(irradiance).mul(term).mul(left(rampLit(u))).mul(mod)));
     if (o.extraSpecular) reflectedLight.directSpecular.addAssign(o.extraSpecular(L, irradiance, rampLit(u), visible));
   }
 
@@ -98,8 +106,9 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
     // GI 均一化：把方向性 IBL 漫反射拉向球面平均
     iblIrradiance.assign(mix(iblIrradiance, U.envIrradiance, U.giEqualization));
     super.indirect(builder);
-    reflectedLight.indirectDiffuse.assign(
-      max(reflectedLight.indirectDiffuse, diffuseContribution.mul(U.indirectMin)).mul(this.o.diffuseMod ?? 1));
+    // 暗部补光：是美术补光，不是物理项。随场景实际光照归零（黑场景必须是黑的），并且同样受 AO 遮蔽
+    const fill = diffuseContribution.mul(U.indirectMin).mul(U.sceneLight).mul(builder.context.ambientOcclusion);
+    reflectedLight.indirectDiffuse.assign(max(reflectedLight.indirectDiffuse, fill).mul(this.o.diffuseMod ?? 1));
     if (this.o.iblSpecular !== undefined) reflectedLight.indirectSpecular.mulAssign(this.o.iblSpecular);
   }
 
@@ -130,6 +139,14 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
       outgoingLight.mulAssign(mix(float(1), k, this.o.luminanceClamp.weight));
     }
   }
+}
+
+/** 绒毛层的方向反照率：Estevez & Kulla 2017 的拟合，与 three 内部用的是同一条（three 没有导出） */
+function sheenAlbedo(dir: N): N {
+  const x = saturate(dot(normalView, dir)), r = sheenRoughness, inv = float(1).div(r.add(0.1));
+  const a = r.mul(1.0678).add(r.mul(r).mul(0.4573)).sub(inv.mul(0.8469)).sub(1.9362);
+  const b = r.mul(0.5538).sub(r.mul(r).mul(0.467)).sub(inv.mul(0.1255)).sub(0.6014);
+  return saturate(exp(a.mul(x).add(b)));
 }
 
 /**

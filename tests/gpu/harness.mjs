@@ -11,11 +11,15 @@ export async function start() {
   const server = await createServer({ server: { port: 0, host: 'localhost', hmr: false }, logLevel: 'error' });
   await server.listen();
   const base = `http://localhost:${server.httpServer.address().port}`;
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: [
+  // HW_GPU=1：在有 NVIDIA/Vulkan 的机器上跑真硬件（见 COLAB_BENCHMARK.md）。默认是软件渲染
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: process.env.HW_GPU ? [
+    '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-angle=vulkan', '--enable-gpu', '--ignore-gpu-blocklist', '--disable-vulkan-surface', '--no-sandbox',
+  ] : [
     '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-vulkan=swiftshader',
     `--use-angle=${process.env.CHROMIUM_ANGLE ?? 'vulkan'}`, '--use-webgpu-adapter=swiftshader', '--disable-vulkan-surface',
   ] });
 
+  let adapter;
   async function open(query = '', size = [480, 640]) {
     const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
     const errors = [];
@@ -27,9 +31,11 @@ export async function start() {
     if (err) throw new Error(`${err}\n${errors.join('\n')}`);
     const webgpu = await page.evaluate(() => window.__app.engine.isWebGPU);
     if (!webgpu && !query.includes('forceWebGL=1')) throw new Error('回退到了 WebGL2');
+    adapter ??= webgpu ? await page.evaluate(async () => { const { vendor, architecture } = (await navigator.gpu.requestAdapter()).info; return [vendor, architecture].filter(Boolean).join(' '); }) : undefined;
+    if (process.env.HW_GPU && /swiftshader/i.test(adapter ?? '')) throw new Error(`要求真硬件，实际是 ${adapter}`);
     return { page, errors, webgpu };
   }
-  return { browser, open, close: async () => { await browser.close(); await server.close(); } };
+  return { browser, adapter: () => adapter, open, close: async () => { await browser.close(); await server.close(); } };
 }
 
 /** 在页面里应用状态并渲染一帧。cfg 见 run.mjs */

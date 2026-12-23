@@ -1,4 +1,4 @@
-// PBR-01~08（VERIFICATION 2.4）。数值用已知参数的合成球测，Khronos 资产用于切线、金属度贴图与截图。
+// PBR-01~09（VERIFICATION 第 4 节）。数值用已知参数的合成球测，Khronos 资产用于切线、金属度贴图与截图。
 import { readFileSync } from 'node:fs';
 import { frame } from './harness.mjs';
 
@@ -57,6 +57,7 @@ const list = (a, n = 3) => a.map((x) => f(x, n)).join(' ');
 export async function pbr(open, { check, clean }) {
   const only = process.env.PBR; // PBR=04 只跑一项
   const jobs = Object.entries(cases).filter(([k]) => !only || k.includes(only));
+  if (!jobs.length) check('PBR', false, `没有匹配 PBR=${only} 的项目`);
   // 软件渲染吃 CPU，三页并行
   await Promise.all([0, 1, 2].map(async () => {
     while (jobs.length) {
@@ -69,6 +70,10 @@ export async function pbr(open, { check, clean }) {
     }
   }));
 }
+
+/** 色阶替代了余弦衰减，背光面也有暗部色，所以风格化材质的总反射能量必然大于 1。
+ * neutral 行恒白，是理论上限 4；其余按实测留 5%，再高就要先说明理由 */
+const BUDGET = { skin: 2.97, hair: 3.04, cloth: 1.84, stocking: 1.08, patent: 1.3, metal: 1.05, neutral: 4 };
 
 const cases = {
   async 'PBR-01'(page, check, open) {
@@ -112,6 +117,40 @@ const cases = {
     });
     await p.close();
     check('MetalRoughSpheres 金属像素漫反射 ≈ 0', a.n > 2000 && a.worst < 0.01 && a.other > 0.2, `金属像素=${a.n} max=${f(a.worst, 4)}，非金属 max=${f(a.other)}`);
+  },
+
+  // 白炉没有直接光，查不出直接光路径的问题，所以单独测：黑场景必须黑、AO 必须压得住补光、直接光总反射能量有界
+  async 'PBR-09'(page, check) {
+    const r = await page.evaluate(async () => {
+      const L = window.__lab, kinds = ['skin', 'hair', 'cloth', 'stocking', 'patent'];
+      const { solidTexture } = L.T, black = solidTexture(0);
+      const white = (kind, extra) => ({ kind, color: '#ffffff', ...extra });
+      await L.env('uniform:0', 0, 1);
+      const dark = (await L.measure([...kinds, 'metal'].map((k) => white(k)))).map(L.max);
+      await L.env('uniform:0.5', 0, 1);
+      const open = (await L.measure(kinds.map((k) => white(k)), 9, 2)).map(L.mean);
+      const shut = (await L.measure(kinds.map((k) => white(k, { aoMap: black })), 9, 2)).map(L.max);
+      // 球面反照率 = 2π∫ I(α) sinα dα / E：固定相机、转主光，α 从 5° 到 175°。补光、IBL 与暗部补光都关掉
+      await L.env('uniform:0', 1, 1);
+      window.__app.U.indirectMin.value.set(0, 0, 0);
+      const balls = [...kinds.map((k) => white(k)), { kind: 'metal', color: '#ffffff', roughness: 0.6, metalness: 1 }, { kind: 'glass', color: '#ffffff', roughness: 0.6 }];
+      const total = balls.map(() => 0), diffuse = balls.map(() => 0), ms = L.set(balls), N = 18;
+      let low = 0;
+      for (let i = 0; i < N; i++) {
+        const a = ((i + 0.5) / N) * Math.PI, w = (2 * Math.PI * Math.sin(a) * Math.PI) / N;
+        window.__app.engine.light.az = (a * 180) / Math.PI; window.__app.engine.light.el = 0;
+        for (const [sum, dbg, alt] of [[total, 0, 0], [diffuse, 9, 2]]) {
+          await L.draw(dbg, alt);
+          L.discs(await L.read(), ms, 0.99).forEach((d, k) => { sum[k] += L.mean(d) * w; for (const p of d) low = Math.min(low, p[0], p[1], p[2]); });
+        }
+      }
+      return { names: [...kinds, 'metal', 'neutral'], dark, open, shut, total, diffuse, low };
+    });
+    const row = (a, n = 2) => a.map((x, i) => `${r.names[i]} ${f(x, n)}`).join(' ');
+    check('黑炉：没有光就是黑的', r.dark.every((x) => x < 1e-4), row(r.dark, 5));
+    check('AO 全黑时间接漫反射归零', r.shut.every((x) => x < 1e-3) && r.open.every((x) => x > 0.02), row(r.shut, 5));
+    check('直接光没有负辐射', r.low >= 0, `min=${r.low}`);
+    check('直接光总反射能量（1 = 物理白）：金属守恒，风格化材质不超过声明的预算', r.total.every((x, i) => x <= BUDGET[r.names[i]]), `${row(r.total)}；其中漫反射 ${row(r.diffuse)}`);
   },
 
   async 'PBR-02'(page, check) {

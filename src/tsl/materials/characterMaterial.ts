@@ -66,7 +66,7 @@ export interface MaterialOptions {
   /** 与脸共用图集时的参考肤色，启用逐像素皮肤判定 */
   skinReference?: Color;
   /** 半透明双 Pass 的角色 */
-  pass?: 'prepass' | 'blend' | 'back' | 'front';
+  pass?: 'prepass' | 'blend' | 'overlay' | 'back' | 'front';
 }
 
 const isDebug = (mode: number): N => U.debugMode.equal(mode).and(screenUV.x.lessThan(U.splitX));
@@ -90,6 +90,7 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     this.alphaTest = src.alphaTest ?? 0;
     this.transparent = src.transparent ?? false;
     if (opts.pass === 'prepass') { this.transparent = false; this.alphaTest = 0.72; } // 实心主体先写深度
+    if (opts.pass === 'overlay') { this.transparent = false; this.alphaTest = 0.5; }
     if (opts.pass === 'back') this.side = BackSide;
     if (opts.pass === 'front') this.side = FrontSide;
     this.depthWrite = !this.transparent;
@@ -100,7 +101,7 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     if (k.parallax && opts.hasIris) ({ uv: uvNode, caustic } = eyeParallax());
     const tex: N = src.map ? texture(src.map, uvNode ?? uv(src.map.channel)) : vec4(1);
     let albedo: N = tex.rgb.mul(tint);
-    if (caustic) albedo = albedo.add(albedo.mul(caustic).mul(U.irisCaustic).mul(2));
+    if (caustic) albedo = albedo.add(albedo.mul(caustic).mul(U.irisCaustic).mul(2)).min(1); // 反照率不超过 1
     const ndv = saturate(dot(normalView, positionViewDirection));
     if (k.skinThrough) albedo = mix(albedo, vec3(...STYLE.skinThrough.color), ndv.pow(STYLE.skinThrough.power).mul(STYLE.skinThrough.amount));
     const skin: N = opts.skinReference ? skinMask(albedo, opts.skinReference) : null;
@@ -213,7 +214,7 @@ export class HairDepthMaterial extends MeshBasicNodeMaterial {
     this.name = `${src.name}:hairDepth`;
     this.side = DoubleSide;
     this.alphaTest = src.transparent ? 0.35 : src.alphaTest ?? 0;
-    if (src.map) (this as any).colorNode = vec4(vec3(1), texture(src.map, uv(src.map.channel)).a);
+    if (src.map) (this as any).colorNode = vec4(vec3(1), texture(src.map, uv(src.map.channel)).a.mul(src.opacity ?? 1)); // 与主材质同一套覆盖率
     (this as any).vertexNode = characterClipPos();
   }
 }

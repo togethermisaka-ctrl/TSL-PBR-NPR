@@ -15,6 +15,7 @@ const RULES: [RegExp, MatKind][] = [
   [/iris|pupil|瞳|虹膜/i, 'iris'],
   [/hair_wear/i, 'cloth'],
   [/veil|tulle|sheer|chiffon|薄纱|头纱/i, 'veil'],
+  [/eye_?white|sclera|白目|白眼|眼白/i, 'sclera'],
   [/brow|lash|mastuge|matuge|eye_?line|まゆ|眉|睫/i, 'brow'],
   [/eye(?!wear)|目|眼/i, 'eye'],
   [/stocking|tights|丝袜|タイツ/i, 'stocking'],

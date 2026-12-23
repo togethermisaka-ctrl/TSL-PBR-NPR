@@ -16,7 +16,7 @@ export function rampColor(row: RampRow, u: number, p = rampParams): [number, num
   const cs = new Color(s.shadow), cd = new Color(s.deep), sss = new Color(s.sss ?? '#ffffff');
   const band = s.sss ? Math.max(0, 1 - Math.abs(d) / s.sssWidth!) * p.sssStrength : 0;
   return (['r', 'g', 'b'] as const).map((k) => {
-    const shade = 1 - (1 - (cs[k] + (cd[k] - cs[k]) * deep)) * p.shadowDepth;
+    const shade = (cs[k] + (cd[k] - cs[k]) * deep) ** p.shadowDepth; // 指数调深浅：任何参数下都在 0..1，深度 1 时就是原色
     const c = shade + (1 - shade) * lit;
     return c * (1 + (sss[k] - 1) * band);
   }) as [number, number, number];

@@ -157,6 +157,8 @@ export function setupPart(mesh: Mesh, maps: SourceMaps, kind: MatKind, shared: S
     if (k.outline)
       part.outline = sibling(mesh, createOutlineGeometry(mesh.geometry), new OutlineMaterial(kind, maps, shared, skinReference), 'outline', LAYER.OPAQUE);
   }
+  // 半透明的眉睫不写深度，进不了眼部缓冲；补一份镂空的，否则换个角色就透不出刘海
+  if (maps.transparent && k.overlay && !glass) sibling(mesh, mesh.geometry, make({ pass: 'overlay' }), 'overlay', LAYER.EYE);
   return part;
 }
 
@@ -223,39 +225,44 @@ function headWeight(mesh: Mesh, headBones: Set<Object3D>): number {
   return n ? sum / n : 0;
 }
 
-/** 按 UV+索引连通块求每只虹膜的 UV 中心与半径。形状不像圆盘的块标记为无效（不做视差）。 */
+/**
+ * 找出虹膜并写入 aIris（见 eyeParallax）。不靠材质名：眼部贴图常把虹膜、睫毛、高光画在一起。
+ * 判据：一左一右两个大小相同、彼此分开、近似圆形的薄片；有多对时取最大的一对（小的是高光点）。
+ * 圆不圆在三维空间里看——UV 里的长宽比会被非正方形贴图拉变形。
+ */
 export function writeIrisAttribute(geo: BufferGeometry): boolean {
-  const uv = geo.getAttribute('uv'), idx = geo.getIndex();
+  const uv = geo.getAttribute('uv'), pos = geo.getAttribute('position'), idx = geo.getIndex();
   if (!uv || !idx) return false;
   const parent = Int32Array.from({ length: uv.count }, (_, i) => i);
   const find = (a: number) => { while (parent[a] !== a) a = parent[a] = parent[parent[a]]; return a; };
-  const weld = new Map<string, number>();
-  const pos = geo.getAttribute('position');
+  const weld = new Map<string, number>(), read = (v: number) => [uv.getX(v), uv.getY(v), pos.getX(v), pos.getY(v), pos.getZ(v)];
   for (let i = 0; i < idx.count; i++) {
-    const v = idx.getX(i);
-    const key = [pos.getX(v), pos.getY(v), pos.getZ(v), uv.getX(v), uv.getY(v)].map((x) => x.toFixed(5)).join();
+    const v = idx.getX(i), key = read(v).map((x) => x.toFixed(5)).join();
     const o = weld.get(key);
     if (o === undefined) weld.set(key, v); else parent[find(v)] = find(o);
     if (i % 3) parent[find(v)] = find(idx.getX(i - (i % 3)));
   }
-  const boxes = new Map<number, [number, number, number, number]>();
+  const boxes = new Map<number, { n: number; lo: number[]; hi: number[] }>();
   for (let i = 0; i < idx.count; i++) {
-    const v = idx.getX(i), r = find(v), b = boxes.get(r) ?? [9, 9, -9, -9];
-    b[0] = Math.min(b[0], uv.getX(v)); b[1] = Math.min(b[1], uv.getY(v));
-    b[2] = Math.max(b[2], uv.getX(v)); b[3] = Math.max(b[3], uv.getY(v));
+    const v = idx.getX(i), r = find(v), b = boxes.get(r) ?? { n: 0, lo: Array(5).fill(Infinity), hi: Array(5).fill(-Infinity) };
+    b.n++;
+    read(v).forEach((x, k) => { b.lo[k] = Math.min(b.lo[k], x); b.hi[k] = Math.max(b.hi[k], x); });
     boxes.set(r, b);
   }
+  const discs = [...boxes].map(([root, { n, lo, hi }]) => {
+    const size = hi.map((h, k) => h - lo[k]), mid = hi.map((h, k) => (h + lo[k]) / 2);
+    const [thin, short, long] = size.slice(2).sort((a, b) => a - b);
+    return { root, n, size, mid, long, ok: size[0] > 0.01 && size[1] > 0.01 && short > 0.6 * long && thin < 0.5 * long };
+  }).filter((d) => d.ok).sort((a, b) => b.long - a.long);
+  const twin = (a: (typeof discs)[number]) => discs.find((b) => b !== a && b.n === a.n && Math.abs(a.long - b.long) < 0.05 * a.long
+    && Math.hypot(...[2, 3, 4].map((k) => a.mid[k] - b.mid[k])) > a.long);
+  const left = discs.find(twin);
+  if (!left) return false;
+  const eyes = new Map([left, twin(left)!].map((d) => [d.root, [d.mid[0], d.mid[1], d.size[0] / 2, d.size[1] / 2]]));
   const out = new Float32Array(uv.count * 4);
-  let any = false;
-  for (let v = 0; v < uv.count; v++) {
-    const b = boxes.get(find(v));
-    if (!b) continue;
-    const w = b[2] - b[0], h = b[3] - b[1], ok = w > 0.01 && h > 0.01 && Math.max(w, h) / Math.min(w, h) < 2;
-    any ||= ok;
-    out.set([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2, Math.max(w, h) / 2, ok ? 1 : 0], v * 4);
-  }
+  for (let v = 0; v < uv.count; v++) out.set(eyes.get(find(v)) ?? [0, 0, 0, 0], v * 4);
   geo.setAttribute('aIris', new BufferAttribute(out, 4));
-  return any;
+  return true;
 }
 
 /** rest pose 下执行一次：骨骼给出上/侧轴，脸部平均法线消除前后歧义，脸部顶点拟合椭球。 */
@@ -289,5 +296,5 @@ function calibrateHead(vrm: VRM, bone: Object3D, parts: CharacterPart[]): HeadFr
   if (lo.x > hi.x) { lo.set(-0.08, -0.02, -0.08); hi.set(0.08, 0.2, 0.1); }
   const center = lo.clone().add(hi).multiplyScalar(0.5);
   center.x = 0;
-  return { bone, restBasis, center, radii: hi.clone().sub(lo).multiplyScalar(0.5) };
+  return { bone, restBasis, center, radii: hi.clone().sub(lo).multiplyScalar(0.5).clampScalar(1e-3, 1) };
 }

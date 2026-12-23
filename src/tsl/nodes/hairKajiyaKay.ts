@@ -50,5 +50,5 @@ export function hairKajiyaKay(noise: DataTexture, L: N, lightColor: N, albedo: N
     .mul(smoothstep(0.1, 0.5, dot(nSphere, V)));
   const spec = vec3(primary.mul(0.55)).add(albedo.mul(secondary).mul(0.9)).mul(region).mul(lit.mul(0.75).add(0.25));
   const tt = saturate(dot(L, V).negate()).pow(4).mul(saturate(dot(normalView, V)).oneMinus());
-  return spec.mul(U.hairSpec).add(albedo.mul(tt).mul(0.8)).mul(lightColor);
+  return spec.add(albedo.mul(tt).mul(1.45)).mul(U.hairSpec).mul(lightColor); // 同一个开关管住全部发丝高光
 }

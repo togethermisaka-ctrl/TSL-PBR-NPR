@@ -36,7 +36,7 @@ async function stats(page, cfg) {
 /** 五联球球面等距采样，近似 gamma 后的颜色向量。整帧一次读回（768×8 字节，行天然 256 对齐） */
 const grayBalls = (page) => page.evaluate(async () => {
   const { engine } = window.__app, out = {}, G = 15, W = 768, H = 384;
-  const from = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
+  const from = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e === 31 ? NaN : s * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024)); };
   const px = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, 0, 0, W, H, 0);
   const meshes = [];
   engine.scene.traverse((o) => { if (/^ball-(skin|metal|stocking|patent|cloth)$/.test(o.name) && o.position.x > 0) meshes.push(o); });
@@ -62,11 +62,11 @@ const f3 = (x) => x.toFixed(4);
 const clean = (name, errors) => check(`${name}: 控制台干净`, errors.length === 0, errors.length ? [...new Set(errors)][0].slice(0, 200) : '');
 
 async function turn(open, model, sdf) {
-  const { page } = await open(`model=${model}&sdf=${sdf}`, [W, H]);
+  const { page, errors } = await open(`model=${model}&sdf=${sdf}`, [W, H]);
   const tag = `${model}${sdf === 'none' ? '(程序化)' : ''}`;
   await stats(page, { preset: 'classic', view: ['face', 0] });
-  const y = [];
-  for (let a = 0; a < 360; a += 5) y.push((await stats(page, { light: { az: a, el: 25 } })).ids[FACE].mean);
+  const y = []; let bad = 0;
+  for (let a = 0; a < 360; a += 5) { const s = await stats(page, { light: { az: a, el: 25 } }); bad += s.bad; y.push(s.ids[FACE].mean); }
   const N = y.length, at = (i) => y[(i + N) % N];
   const d1 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - y[i])));
   const d2 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - 2 * y[i] + at(i - 1))));
@@ -75,7 +75,11 @@ async function turn(open, model, sdf) {
   check(`${tag} 转光一阶差分 < 0.04`, d1 < 0.04, `max=${f3(d1)} @${y.findIndex((_, i) => Math.abs(at(i + 1) - y[i]) === d1) * 5}°  亮度范围 ${f3(Math.min(...y))}~${f3(Math.max(...y))}`);
   check(`${tag} 转光二阶差分 < 0.025`, d2 < 0.025, `max=${f3(d2)}`);
   check(`${tag} 转光首尾闭环 < 1e-3`, Math.abs(loop - y[0]) < 1e-3, f3(Math.abs(loop - y[0])));
-  }
+  // 正对照：脸完全不响应光照时上面三条也会通过
+  check(`${tag} 正面光比背光亮，差 > 0.1，全程零 NaN/Inf`, y[0] - y[N / 2] > 0.1 && bad === 0, `正面 ${f3(y[0])} 背面 ${f3(y[N / 2])} bad=${bad}`);
+  clean(`${tag} 转光`, errors.filter((e) => !e.includes('robo_face')));
+  await page.close();
+}
 
 const suites = {
   async presets(open) {
@@ -96,15 +100,18 @@ const suites = {
   async turntable(open) {
     // MODEL=.. SDF=/xx.png|none 可单独指定
     // 自带手绘 SDF 的角色 + 程序化阈值场（无 SDF 的角色都走它）
-    const runs = process.env.MODEL ? [[process.env.MODEL, process.env.SDF ?? '']] : [['pixiv-sample', ''], ['pixiv-sample', 'none']];
+    const runs = process.env.MODEL ? [[process.env.MODEL, process.env.SDF ?? '']] : [['pixiv-sample', ''], ['pixiv-sample', 'none'], ['seed-san', ''], ['alicia', 'none']];
     await Promise.all(runs.map(([m, sdf]) => turn(open, m, sdf)));
   },
 
   async extremes(open) {
-    const { page } = await open('', [W, H]);
+    const { page, errors } = await open('', [W, H]);
     const w = await stats(page, { preset: 'classic', view: ['bust', 0], light: { intensity: 3.5 } });
     const leak = [FACE, SKIN, CLOTH].reduce((s, id) => s + (w.ids[id]?.emissive ?? 0), 0);
     check('LT-04 白衣强光：脸/皮肤/布料自发光 = 0', leak === 0 && w.ids[CLOTH].n > 500, `sum=${leak} 布料像素=${w.ids[CLOTH].n}`);
+    // 正对照：把自发光整体清零也能通过上一条，所以发光件必须真的在发光
+    const g = await stats(page, { preset: 'classic', view: ['eye', 0, 0.35] });
+    check('LT-04 正对照：眼部高光写入自发光', (g.ids[6]?.n ?? 0) > 20 && g.ids[6].emissive / g.ids[6].n > 0.5, `像素=${g.ids[6]?.n ?? 0} 平均=${f3((g.ids[6]?.emissive ?? 0) / (g.ids[6]?.n || 1))}`);
     const b = await stats(page, { preset: 'back', view: ['face', 0], light: { ibl: 0.15 } });
     check('LT-07 逆光脸部平均亮度 ≥ 0.08', b.ids[FACE].mean >= 0.08, `mean=${f3(b.ids[FACE].mean)}`);
     for (const d of [0.5, 12]) {
@@ -113,6 +120,7 @@ const suites = {
       const r = (s.ids[OUTLINE]?.n ?? 0) / body;
       check(`LT-03 ${d}m 描边存在且未吞没角色`, r > 0.005 && r < 0.5, `描边/本体=${f3(r)}`);
     }
+    clean('极端条件', errors);
   },
   async chart(open) {
     const { page, errors } = await open('mode=lookdev', [640, 384]);
@@ -122,7 +130,7 @@ const suites = {
       const pts = [];
       engine.scene.traverse((o) => { if (o.name.startsWith('macbeth')) pts.push([o.getWorldPosition(o.position.clone()).project(engine.camera), o.material.color.clone()]); });
       let worst = 0;
-      const from = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
+      const from = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, f = h & 1023; return e === 31 ? NaN : s * (e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024)); };
       const srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055) * 255;
       for (const [p, c] of pts) {
         const px = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, Math.round((p.x * 0.5 + 0.5) * 640), Math.round((0.5 - p.y * 0.5) * 384), 1, 1, 0);
@@ -176,7 +184,7 @@ const suites = {
           }
           await engine.applyPreset('classic'); engine.view('bust', 20); engine.step(0); engine.pipeline.renderScene();
           const px = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, 0, 0, W, H, 0);
-          const f = (h) => { const e = (h >> 10) & 31, m = h & 1023; return e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024); };
+          const f = (h) => { const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023; return e === 31 ? NaN : s * (e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024)); };
           return {
             geo, kinds: c.parts.map((p) => p.kind).join(), springs: c.vrm.springBoneManager?.joints.size ?? 0, expr: c.vrm.expressionManager?.expressions.length ?? 0, constraints: c.vrm.nodeConstraintManager?.constraints.size ?? 0,
             meta: JSON.stringify(c.vrm.meta, (k, v) => (v instanceof Object && 'nodeName' in v ? undefined : /image|texture/i.test(k) ? undefined : v)),
@@ -196,7 +204,7 @@ const suites = {
       await page.close();
     }));
   },
-  pbr: (open) => pbr(open, { check, clean }), // PBR-01~08，PBR=04 可只跑一项
+  pbr: (open) => pbr(open, { check, clean }), // PBR-01~09，PBR=04 可只跑一项
   cross: (open) => cross(open, { check, clean }), // 跨角色准入
   async perf(open) {
     // 只验证计量本身与 DrawCall 预算（≤60/角色）。软件渲染的毫秒数不代表真机，不设门槛

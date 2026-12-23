@@ -62,7 +62,7 @@ try {
   };
   // 软件渲染吃 CPU，同时最多 4 页
   await Promise.all([0, 1, 2, 3].map(async () => { while (queue.length) await next(); }));
-  writeFileSync(`${dir}env.json`, JSON.stringify({ chromium: h.browser.version(), adapter: 'swiftshader' }, null, 2) + '\n');
+  writeFileSync(`${dir}env.json`, JSON.stringify({ chromium: h.browser.version(), adapter: h.adapter() }, null, 2) + '\n');
 } finally { await h.close(); }
 
 if (update) { console.log(`基线已写入 ${dir}，请逐张看过再提交`); process.exit(0); }

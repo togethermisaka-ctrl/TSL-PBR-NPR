@@ -5,6 +5,7 @@ import { normalizeEnvironment } from '../../src/assets/environment';
 import { bakeFaceSdf, faceThreshold, importFaceSdf } from '../../src/assets/faceSdf';
 import { solveHeadBasis } from '../../src/assets/headAxis';
 import { computeSmoothNormals } from '../../src/assets/smoothNormal';
+import { writeIrisAttribute } from '../../src/assets/CharacterLoader';
 
 function check(geo: BufferGeometry) {
   const r = computeSmoothNormals(geo), nor = geo.getAttribute('normal'), pos = geo.getAttribute('position');
@@ -71,7 +72,7 @@ describe('分类器', () => {
   const base = { mesh: '', headWeight: 0, morphCount: 0, metalness: 0, transparent: false };
   it.each([
     ['N00_Face_00_SKIN', { headWeight: 1, morphCount: 57 }, 'face'], ['Body_00_SKIN', {}, 'skin'], ['EyeIris_00_EYE', {}, 'iris'],
-    ['EyeHighlight_00_EYE', {}, 'eyeHighlight'], ['FaceEyeline_00_FACE', {}, 'brow'], ['HairBack_00_HAIR', {}, 'hair'],
+    ['EyeHighlight_00_EYE', {}, 'eyeHighlight'], ['EyeWhite_00_EYE', {}, 'sclera'], ['x_eye_white', {}, 'sclera'], ['FaceEyeline_00_FACE', {}, 'brow'], ['HairBack_00_HAIR', {}, 'hair'],
     ['Tops_01_CLOTH', {}, 'cloth'], ['wear_metal', {}, 'metal'], ['arm_plastic', {}, 'patent'],
     ['body_bake', { headWeight: 0.95, morphCount: 43 }, 'face'], ['unknown', {}, 'cloth'],
   ] as const)('%s → %s', (material, o, kind) => expect(classify({ ...base, ...o, material })).toBe(kind));
@@ -113,5 +114,38 @@ describe('手绘 Face SDF 导入', () => {
     expect(get(t, 0.25, 0.5, 1)).toBeCloseTo(faceThreshold(0.5, 0, true), 1);
     importFaceSdf(paint(64, () => [0]), t);
     expect(get(t, 0.5, 0.5)).toBeGreaterThan(0.02);
+  });
+});
+
+describe('虹膜识别', () => {
+  /** 圆片：中心 c、半径 rx/ry，UV 中心 u、半径 ur/vr */
+  const disc = (c: [number, number], r: [number, number], u: [number, number], ur: [number, number], n = 24) => {
+    const pos = [...c, 0], uv = [...u], idx: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, x = Math.cos(a), y = Math.sin(a);
+      pos.push(c[0] + x * r[0], c[1] + y * r[1], 0); uv.push(u[0] + x * ur[0], u[1] + y * ur[1]);
+      idx.push(0, i + 1, ((i + 1) % n) + 1);
+    }
+    return { pos, uv, idx };
+  };
+  const join = (...d: ReturnType<typeof disc>[]) => {
+    const g = new BufferGeometry(), pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    for (const s of d) { const o = pos.length / 3; pos.push(...s.pos); uv.push(...s.uv); idx.push(...s.idx.map((i) => i + o)); }
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3)); g.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2)); g.setIndex(idx);
+    return g;
+  };
+  const eye = (x: number, u: number) => disc([x, 0], [0.015, 0.02], [u, 0.5], [0.1, 0.25]); // UV 长宽比 2.5，三维里近似圆
+  const lash = (x: number, u: number) => disc([x, 0.03], [0.03, 0.006], [u, 0.05], [0.1, 0.03]);
+  const spark = (x: number, u: number) => disc([x, 0.01], [0.004, 0.004], [u, 0.95], [0.02, 0.02]);
+  it('同一材质里的睫毛与高光不算，只认左右成对的最大圆片', () => {
+    const g = join(eye(-0.04, 0.2), eye(0.04, 0.8), lash(-0.04, 0.2), lash(0.04, 0.8), spark(-0.04, 0.4), spark(0.04, 0.6));
+    expect(writeIrisAttribute(g)).toBe(true);
+    const a = g.getAttribute('aIris'), at = (i: number) => [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)];
+    at(0).forEach((v, k) => expect(v).toBeCloseTo([0.2, 0.5, 0.1, 0.25][k], 5));
+    for (const i of [50, 75, 100, 125]) expect(at(i)).toEqual([0, 0, 0, 0]);
+  });
+  it('只有一片、或完全不是圆的，不做视差', () => {
+    expect(writeIrisAttribute(join(eye(0.04, 0.8)))).toBe(false);
+    expect(writeIrisAttribute(join(lash(-0.04, 0.2), lash(0.04, 0.8)))).toBe(false);
   });
 });
