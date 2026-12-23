@@ -11,9 +11,11 @@ concurrency:
 
 env:
   PLAYWRIGHT: 1.63.0
-  # 必须与基线（tests/visual/golden/env.json）同版本。Playwright 1.63 自带的是 153，
-  # 在这组软件渲染参数下会中途丢失 GPU 实例，所以单独装。升级时要重新生成并人工确认基线
+  # 与基线（tests/visual/golden/env.json）同版本；Playwright 1.63 自带的是 153。升级时要重新生成并人工确认基线
   CHROME: 159.0.8154.112
+  # 原版 Chrome 自带的 SwiftShader 不支持 --use-angle=vulkan（缺实例扩展），WebGPU 画布会建不出来、设备丢失。
+  # 开发容器换过 SwiftShader，那边仍用 CLAUDE.md 的参数
+  CHROMIUM_ANGLE: swiftshader
 
 jobs:
   unit:
