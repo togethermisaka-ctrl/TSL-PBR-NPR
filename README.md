@@ -1,5 +1,5 @@
 # WebGPU + Three.js TSL 原生实现次世代二游 PBR-NPR 渲染管线：全网 Deep Research 收敛圣经
-
+!!!最高纲领：TSL-PBR-NPR 的目标是建立具有统一物理基础、统一材质语义、统一美术语言和跨角色泛化能力的 Three.js TSL 实时角色渲染内核。所有商业游戏模型与社区 Shader 均为研究样本。任何进入核心的算法都必须证明其独立性、可解释性、跨角色适用性和视觉一致性。禁止以单个角色的局部画质提升换取整体架构与通用性的退化。
 > 📑 **四部曲文档导航**：
 > - **架构与原语圣经**：`README.md`（当前文档 — 开源借鉴矩阵、PBR-NPR 边界、7 大 NPR + 4 大 PBR/深水原语、15 项防炸参数）
 > - **Agent 开工总装与排雷规格**：[PREFLIGHT.md](./PREFLIGHT.md)（2026 锁死依赖与 TSL 排雷、零日历排期的 Wave 0–4 DAG、资产/平滑法线/KTX2+Meshopt、5-Pass 透明与 MRT 防崩、内存治理与 Worker 化）
