@@ -57,6 +57,22 @@ const check = (name, ok, detail) => { if (!ok) failed++; lines.push(`${ok ? 'PAS
 const f3 = (x) => x.toFixed(4);
 const clean = (name, errors) => check(`${name}: 控制台干净`, errors.length === 0, errors.length ? [...new Set(errors)][0].slice(0, 200) : '');
 
+async function turn(open, model, sdf) {
+  const { page } = await open(`model=${model}&sdf=${sdf}`, [W, H]);
+  const tag = `${model}${sdf === 'none' ? '(程序化)' : ''}`;
+  await stats(page, { preset: 'classic', view: ['face', 0] });
+  const y = [];
+  for (let a = 0; a < 360; a += 5) y.push((await stats(page, { light: { az: a, el: 25 } })).ids[FACE].mean);
+  const N = y.length, at = (i) => y[(i + N) % N];
+  const d1 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - y[i])));
+  const d2 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - 2 * y[i] + at(i - 1))));
+  if (process.env.CURVE) lines.push('      ' + y.map((v, i) => `${i * 5}:${v.toFixed(3)}`).join(' '));
+  const loop = (await stats(page, { light: { az: 360 } })).ids[FACE].mean;
+  check(`${tag} 转光一阶差分 < 0.04`, d1 < 0.04, `max=${f3(d1)} @${y.findIndex((_, i) => Math.abs(at(i + 1) - y[i]) === d1) * 5}°  亮度范围 ${f3(Math.min(...y))}~${f3(Math.max(...y))}`);
+  check(`${tag} 转光二阶差分 < 0.025`, d2 < 0.025, `max=${f3(d2)}`);
+  check(`${tag} 转光首尾闭环 < 1e-3`, Math.abs(loop - y[0]) < 1e-3, f3(Math.abs(loop - y[0])));
+  }
+
 const suites = {
   async presets(open) {
     for (const model of ['pixiv-sample', 'seed-san', 'alicia']) {
@@ -74,19 +90,12 @@ const suites = {
     }
   },
   async turntable(open) {
-    const { page } = await open('', [W, H]);
-    await stats(page, { preset: 'classic', view: ['face', 0] });
-    const y = [];
-    for (let a = 0; a < 360; a += 5) y.push((await stats(page, { light: { az: a, el: 25 } })).ids[FACE].mean);
-    const N = y.length, at = (i) => y[(i + N) % N];
-    const d1 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - y[i])));
-    const d2 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - 2 * y[i] + at(i - 1))));
-    if (process.env.CURVE) lines.push('      ' + y.map((v, i) => `${i * 5}:${v.toFixed(3)}`).join(' '));
-    const loop = (await stats(page, { light: { az: 360 } })).ids[FACE].mean;
-    check('转光一阶差分 < 0.04', d1 < 0.04, `max=${f3(d1)} @${y.findIndex((_, i) => Math.abs(at(i + 1) - y[i]) === d1) * 5}°  亮度范围 ${f3(Math.min(...y))}~${f3(Math.max(...y))}`);
-    check('转光二阶差分 < 0.025', d2 < 0.025, `max=${f3(d2)}`);
-    check('转光首尾闭环 < 1e-3', Math.abs(loop - y[0]) < 1e-3, f3(Math.abs(loop - y[0])));
+    // MODEL=.. SDF=/xx.png|none 可单独指定
+    // 自带手绘 SDF 的角色 + 程序化阈值场（无 SDF 的角色都走它）
+    const runs = process.env.MODEL ? [[process.env.MODEL, process.env.SDF ?? '']] : [['pixiv-sample', ''], ['pixiv-sample', 'none']];
+    await Promise.all(runs.map(([m, sdf]) => turn(open, m, sdf)));
   },
+
   async extremes(open) {
     const { page } = await open('', [W, H]);
     const w = await stats(page, { preset: 'classic', view: ['bust', 0], light: { intensity: 3.5 } });

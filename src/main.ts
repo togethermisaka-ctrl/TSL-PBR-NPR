@@ -23,6 +23,9 @@ try {
 
   const state = { model: q.get('model') ?? 'pixiv-sample', preset: q.get('preset') ?? 'classic' };
   await Promise.all([engine.load(`/assets/${state.model}.vrm`), engine.applyPreset(state.preset)]);
+  // ?sdf=/xx.png 换贴图，?sdf=none 强制程序化
+  const sdf = q.get('sdf');
+  if (sdf) await engine.setFaceSdf(sdf === 'none' ? null : sdf);
   engine.view('bust');
   engine.step(0);
 

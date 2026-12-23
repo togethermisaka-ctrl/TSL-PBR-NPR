@@ -4,7 +4,8 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, length, mix, mrt, output, positionWorld, smoothstep, vec3, vec4 } from '../tsl/compat';
 import { loadCharacter, type Character } from '../assets/CharacterLoader';
 import { loadEnvironment } from '../assets/environment';
-import { bakeFaceSdf } from '../assets/faceSdf';
+import { bakeFaceSdf, decodeRaw, importFaceSdf, type FaceSdfImport } from '../assets/faceSdf';
+import { renderFaceTemplate, toPng } from '../assets/faceTemplate';
 import { headToWorld } from '../assets/headAxis';
 import { createCalibrationRig } from '../lookdev/calibration';
 import { PRESETS, dirFromAzEl, kelvinToColor, type TodPreset } from '../lookdev/presets';
@@ -16,6 +17,9 @@ import { AnimePipeline } from '../tsl/pipeline/AnimePipeline';
 import { U } from '../tsl/uniforms';
 
 CameraControls.install({ THREE });
+
+/** 自带手绘 Face SDF 的角色；其余用程序化阈值场 */
+const FACE_SDF: Record<string, string> = { VRM1_Constraint_Twist_Sample: '/sdf/pixiv-sample.png', 'Seed-san': '/sdf/seed-san.png' };
 
 export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean }
 
@@ -63,11 +67,11 @@ export class Engine {
     for (const l of [key, ...this.fills]) l.layers.enableAll();
 
     this.scene.add(this.createFloor());
-    if (opt.lookdev) this.scene.add(createCalibrationRig(this.shared));
   }
 
   async init() {
     await this.renderer.init();
+    if (this.opt.lookdev) this.scene.add(await createCalibrationRig(this.shared));
     this.controls = new CameraControls(this.camera, this.canvas);
     Object.assign(this.controls, { minDistance: 0.35, maxDistance: 16, smoothTime: this.opt.ci ? 0 : 0.2 });
     this.resize();
@@ -91,6 +95,7 @@ export class Engine {
     const ticket = ++this.loadTicket;
     const c = await loadCharacter(url, this.shared, this.renderer);
     if (ticket !== this.loadTicket) return VRMUtils.deepDispose(c.root); // 期间又选了别的角色
+    await this.setFaceSdf(FACE_SDF[(c.vrm.meta as any).name] ?? null);
     if (this.character) {
       this.scene.remove(this.character.root);
       VRMUtils.deepDispose(this.character.root);
@@ -191,6 +196,23 @@ export class Engine {
 
   /** 改过 rampParams 后原地重烘 */
   rebakeRamp() { bakeRamp(rampParams, this.shared.ramp); }
+
+  /** Face SDF 绘制模板（正投影 PNG） */
+  async exportFaceTemplate(size = 1024): Promise<Blob> {
+    if (!this.character) throw new Error('还没有载入角色');
+    return toPng(await renderFaceTemplate(this.renderer, this.scene, this.character, size));
+  }
+
+  /** 换用手绘 Face SDF；传 null 恢复程序化阈值场。原地改写贴图，不重编译 */
+  async setFaceSdf(src: string | Blob | null, opt?: FaceSdfImport) {
+    if (!src) return void bakeFaceSdf(this.shared.faceSdf);
+    if (typeof src === 'string') {
+      const res = await fetch(src);
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`读不到 Face SDF：${src}`);
+      src = await res.blob();
+    }
+    importFaceSdf(await decodeRaw(src), this.shared.faceSdf, opt);
+  }
 
   setDebug(mode: number, alt = 0) {
     U.debugMode.value = mode;

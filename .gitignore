@@ -3,3 +3,6 @@ dist/
 public/assets/
 tests/gpu/out/
 *.log
+tests/nano/out/
+tests/nano/in/
+__pycache__/
