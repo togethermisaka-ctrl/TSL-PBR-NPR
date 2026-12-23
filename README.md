@@ -6,7 +6,7 @@
 > - **验收与验证圣经**：[VERIFICATION.md](./VERIFICATION.md)（Tier-1/Tier-2 `[GPU-WIP]` 双层门禁、8 项试金石测试、PBR-01~08 + 白炉测试、12 项 Debug View、Playwright + NVIDIA FLIP 视觉回归与 M0→M5 门禁）
 > - **上下界夹逼基准**：[BENCHMARK.md](./BENCHMARK.md)（下界 `three-vrm` MToon 3.7.0 同机位同灯光实测对照与上界评估方法）
 > - **Colab GPU CLI 基准手册**：[COLAB_BENCHMARK.md](./COLAB_BENCHMARK.md)（官方 `google-colab-cli` 一键在远端 T4/L4/A100 跑 Tier-2 GPU 门禁 + Blender 上界）
-> - **实测基准与深度审计报告**：[原神/鸣潮上界视觉基准](./docs/UPPER_BOUND_ANIME_BENCHMARK.md) · [Colab Tesla T4 真硬件 WebGPU 报告](./docs/COLAB_T4_HARDWARE_BENCHMARK.md) · [核心着色器审计](./docs/AUDIT_CODEX.md) · [视觉 QA 深度审计](./docs/AUDIT_VISUAL_QA_CODEX.md)
+> - **实测基准与深度审计报告**：[官方二游 Blender 完整工程总库](./docs/OFFICIAL_ANIME_BLENDER_CATALOG.md) · [终末地/原神/鸣潮上界视觉基准](./docs/UPPER_BOUND_ANIME_BENCHMARK.md) · [Colab Tesla T4 真硬件 WebGPU 报告](./docs/COLAB_T4_HARDWARE_BENCHMARK.md) · [核心着色器审计](./docs/AUDIT_CODEX.md) · [视觉 QA 深度审计](./docs/AUDIT_VISUAL_QA_CODEX.md)
 
 ---
 
@@ -15,11 +15,14 @@
 > [!WARNING]
 > **铁律（已写入 `CLAUDE.md` 与 `BENCHMARK.md`）**：**下界（MToon）不再作为优化目标**，仅保留为 CI 防倒退底线。本项目 100% 的视觉 QA 与迭代精力只对标**上界——Blender 社区次世代二游 PBR-NPR 渲染与商业二游实机画质**。以下对比图常驻首页，**时刻警醒当前渲染与行业天花板的真实差距**。
 
-### 1. 同模型硬碰硬：原神 · 芙宁娜 & 鸣潮 · 守岸人（Blender 社区着色器 `lvoxx/LSCherry` vs TSL-PBR-NPR WebGPU）
+### 1. 同模型硬碰硬：100% 官方原版角色（终末地 · 陈千语 / 原神 · 芙宁娜 / 鸣潮 · 守岸人）
 
-![Blender 社区着色器 LSCherry vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
+![Blender 社区工程 vs TSL-PBR-NPR WebGPU — 终末地陈千语 & 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
 
-> *说明：同一套角色网格与贴图（原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库），同机位（半身 / 全身）、同主光方位（`Az=45°, El=25°`）。Blender 侧直接挂载开源社区着色器 [**`lvoxx/LSCherry`**](https://github.com/lvoxx/LSCherry)（GPL-3.0，`LS Cherry.blend` 原生 `lscherry.core.ReflectiveToon` + `lscherry.core.Outline` 节点组，未混入任何本仓库代码）。一眼可见差距：TSL-PBR-NPR 当前整体偏黄扁平、缺乏 `LSCherry` 的冷色环境融合与丝绸/发丝镜面高光层次，内轮廓与发丝描边黑脏且伴随蚁咬断线。*
+> *说明：100% 官方原版角色网格与贴图（彻底杜绝任何二创缝合怪；原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库）：*
+> - ***明日方舟：终末地 · 陈千语***：Blender 侧直接打开社区完整渲染工程 **`Endfield-Toon-Addon / Chen.blend`**（50 MB，32 套材质 + 54 张打包贴图 + 完整终末地 PBR-NPR 管线）**零修改原片直出**，对照同模型 TSL-PBR-NPR——差距触目惊心（TSL-PBR-NPR 整体发灰发暗、面部偏平缺乏清透感、机能皮套与金属件完全失去高光与材质层次）。
+> - ***原神 · 芙宁娜***（`zeroruka/GI-Assets` 官方枫丹原版）& ***鸣潮 · 守岸人***（官方 UE4 解包）：Blender 侧直接挂载开源社区着色器 [**`lvoxx/LSCherry`**](https://github.com/lvoxx/LSCherry)（GPL-3.0，`LS Cherry.blend` 原生节点组）。
+> - *更多已验证的官方二游完整 `.blend` 工程总库（含绝区零 The Crabnuts 免费星见雅/安比/猫又、鸣潮 budiasa 免费长离/珂莱塔/菲比/守岸人、原神/崩铁全角色官方资产与一键管线）见 [**docs/OFFICIAL_ANIME_BLENDER_CATALOG.md**](./docs/OFFICIAL_ANIME_BLENDER_CATALOG.md)。*
 
 ### 2. 社区二游着色器上界（EEVEE / Cycles ToonRay）vs 当前 TSL-PBR-NPR Golden
 
