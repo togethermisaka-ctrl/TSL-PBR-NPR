@@ -1,26 +1,33 @@
 import {
-  BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3, type Material, type Texture,
+  BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3, type Material, type Texture, type WebGPURenderer,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MToonMaterialLoaderPlugin, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { MToonNodeMaterial } from '@pixiv/three-vrm/nodes';
-import { CharacterMaterial, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
+import { CharacterMaterial, HairDepthMaterial, receivesShadow, type MaterialOptions, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
 import { OutlineMaterial, wantsOutline } from '../tsl/materials/outlineMaterial';
 import { LAYER } from '../tsl/pipeline/AnimePipeline';
 import { classify, type MatKind } from './classifier';
 import { solveHeadBasis, type HeadFrame } from './headAxis';
 import { createOutlineGeometry } from './smoothNormal';
+import { medianAlbedo } from './textureReader';
 
 /** 自动分类不可靠的模型在这里显式覆写：mesh 名/材质名 正则 → kind */
 const MANIFEST: Record<string, [RegExp, MatKind][]> = {
-  'Seed-san': [[/\/hair$/, 'hair'], [/head.*\/body_bake$/, 'face'], [/\/body_nm$/, 'skin'], [/\/arm_mat$/, 'metal']],
+  'Seed-san': [[/\/hair$/, 'hair'], [/head.*\/body_bake$/, 'face'], [/\/arm_mat$/, 'metal']],
 };
 
 export interface CharacterPart { mesh: Mesh; outline?: Mesh; kind: MatKind }
 export interface Character { vrm: VRM; root: Object3D; parts: CharacterPart[]; head: HeadFrame }
 
-export async function loadCharacter(url: string, shared: SharedTextures): Promise<Character> {
-  const loader = new GLTFLoader();
+let ktx2: KTX2Loader | undefined;
+
+export async function loadCharacter(url: string, shared: SharedTextures, renderer: WebGPURenderer): Promise<Character> {
+  // detectSupport 必须在 renderer.init() 之后
+  ktx2 ??= new KTX2Loader().setTranscoderPath('/libs/basis/').detectSupport(renderer as any);
+  const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
   loader.register((parser: any) => new VRMLoaderPlugin(parser, {
     mtoonMaterialPlugin: new MToonMaterialLoaderPlugin(parser, { materialType: MToonNodeMaterial as any }),
   }));
@@ -39,8 +46,7 @@ export async function loadCharacter(url: string, shared: SharedTextures): Promis
   const meshes: Mesh[] = [];
   vrm.scene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
 
-  const parts: CharacterPart[] = [];
-  for (const mesh of meshes) {
+  const found = meshes.map((mesh) => {
     // MToon 自带描边会把材质变成数组；我们有自己的描边
     const src = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     if (Array.isArray(mesh.material)) mesh.geometry.clearGroups();
@@ -51,27 +57,54 @@ export async function loadCharacter(url: string, shared: SharedTextures): Promis
       headWeight: headWeight(mesh, headBones), morphCount: mesh.geometry.morphAttributes.position?.length ?? 0,
       metalness: maps.metalness ?? 0, transparent: !!maps.transparent,
     });
-    const hasIris = kind === 'iris' && writeIrisAttribute(mesh.geometry);
-    mesh.material = new CharacterMaterial(kind, maps, shared, { hasIris });
-    mesh.castShadow = true;
-    mesh.receiveShadow = false;
-    mesh.frustumCulled = false;
-    const part: CharacterPart = { mesh, kind };
+    return { mesh, maps, kind };
+  });
 
-    if (maps.transparent) mesh.layers.set(LAYER.TRANSPARENT);
-    else {
-      if (kind === 'hair') mesh.layers.enable(LAYER.HAIR);
-      if (['iris', 'eye', 'eyeHighlight', 'brow'].includes(kind)) mesh.layers.enable(LAYER.EYE);
-      if (wantsOutline(kind)) part.outline = addOutline(mesh, new OutlineMaterial(kind, maps, shared));
-    }
-    parts.push(part);
-  }
+  // 图集材质（脖子、手和衣服画在同一张贴图上）：以脸的实际肤色为参考做逐像素判定
+  const face = found.filter((f) => f.kind === 'face' && f.maps.map && f.mesh.geometry.getAttribute('uv'))
+    .sort((a, b) => b.mesh.geometry.getAttribute('position').count - a.mesh.geometry.getAttribute('position').count)[0];
+  const atlasUsers = found.filter((f) => f.kind === 'cloth' && face && f.maps.map?.source === face.maps.map!.source);
+  const skinReference = atlasUsers.length ? await medianAlbedo(renderer, face.maps.map!, face.mesh.geometry) : undefined;
+
+  const parts = found.map(({ mesh, maps, kind }) =>
+    setupPart(mesh, maps, kind, shared, atlasUsers.some((a) => a.mesh === mesh) ? skinReference : undefined));
   return { vrm, root: vrm.scene, parts, head: calibrateHead(vrm, headBone, parts) };
 }
 
-/** 描边与主网格共享同一 skeleton 实例与 morph 权重数组，不会滞后一帧 */
-function addOutline(mesh: Mesh, material: Material): Mesh {
-  const geo = createOutlineGeometry(mesh.geometry);
+/** 给一个网格装配材质、描边、Hair Depth 与半透明双 Pass。标定场的测试件也走这里。 */
+export function setupPart(mesh: Mesh, maps: SourceMaps, kind: MatKind, shared: SharedTextures, skinReference?: Color): CharacterPart {
+  const part: CharacterPart = { mesh, kind };
+  const make = (o: MaterialOptions = {}) => new CharacterMaterial(kind, maps, shared, { skinReference, ...o });
+  mesh.castShadow = !maps.transparent || kind === 'hair';
+  mesh.receiveShadow = receivesShadow(kind);
+  mesh.frustumCulled = false;
+
+  if (kind === 'hair' && maps.transparent) {
+    // 发梢：实心部分写深度进 Opaque，柔边在 Transparent 里混合
+    mesh.material = make({ pass: 'prepass' });
+    sibling(mesh, mesh.geometry, make({ pass: 'blend' }), 'blend', LAYER.TRANSPARENT);
+  } else if (kind === 'veil' && maps.transparent) {
+    // 薄纱：背面先、正面后；单 Pass DoubleSide 的混合顺序取决于三角形顺序
+    mesh.material = make({ pass: 'back' });
+    mesh.layers.set(LAYER.TRANSPARENT);
+    mesh.renderOrder = 100;
+    sibling(mesh, mesh.geometry, make({ pass: 'front' }), 'front', LAYER.TRANSPARENT).renderOrder = 101;
+  } else {
+    mesh.material = make({ hasIris: kind === 'iris' && writeIrisAttribute(mesh.geometry) });
+    if (maps.transparent) mesh.layers.set(LAYER.TRANSPARENT);
+  }
+
+  if (kind === 'hair') sibling(mesh, mesh.geometry, new HairDepthMaterial(maps), 'depth', LAYER.HAIR);
+  if (!maps.transparent) {
+    if (['iris', 'eye', 'eyeHighlight', 'brow'].includes(kind)) mesh.layers.enable(LAYER.EYE);
+    if (wantsOutline(kind))
+      part.outline = sibling(mesh, createOutlineGeometry(mesh.geometry), new OutlineMaterial(kind, maps, shared, skinReference), 'outline', LAYER.OPAQUE);
+  }
+  return part;
+}
+
+/** 同位网格：共享同一 skeleton 实例与 morph 权重数组，所有 Pass 不会互相滞后一帧 */
+function sibling(mesh: Mesh, geo: BufferGeometry, material: Material, tag: string, layer: number): Mesh {
   const skinned = mesh as SkinnedMesh;
   let out: Mesh;
   if (skinned.isSkinnedMesh) {
@@ -82,8 +115,9 @@ function addOutline(mesh: Mesh, material: Material): Mesh {
   } else out = new Mesh(geo, material);
   out.morphTargetInfluences = mesh.morphTargetInfluences;
   out.morphTargetDictionary = mesh.morphTargetDictionary;
-  out.name = `${mesh.name}:outline`;
+  out.name = `${mesh.name}:${tag}`;
   out.frustumCulled = false;
+  out.layers.set(layer);
   mesh.add(out); // 单位变换挂在主网格下
   return out;
 }

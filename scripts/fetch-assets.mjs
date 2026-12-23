@@ -9,6 +9,8 @@ const files = {
   'pixiv-sample.vrm': `${GH}/pixiv/three-vrm/dev/packages/three-vrm/examples/models/VRM1_Constraint_Twist_Sample.vrm`,
   // VRM Public License 1.0，要求署名：Seed-san (c) VirtualCast, Inc.
   'seed-san.vrm': `${GH}/vrm-c/vrm-specification/master/samples/Seed-san/vrm/Seed-san.vrm`,
+  // VRM 0.x + 半透明发梢测试件。(c) DWANGO Co., Ltd.，使用条款见 https://3d.nicovideo.jp/alicia/rule.html
+  'alicia.vrm': `${GH}/vrm-c/UniVRM/master/Tests/Models/Alicia_vrm-0.51/AliciaSolid_vrm-0.51.vrm`,
   // Poly Haven，CC0
   ...Object.fromEntries(
     ['sunflowers_puresky', 'studio_small_09', 'kiara_1_dawn', 'kloppenheim_06_puresky', 'neon_photostudio']

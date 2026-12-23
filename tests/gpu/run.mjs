@@ -21,10 +21,10 @@ async function stats(page, cfg) {
       const p = [c[i], c[i + 1], c[i + 2], e[i], e[i + 1], e[i + 2]].map(half);
       if (!p.every(Number.isFinite)) { bad++; continue; }
       const id = Math.round(half(e[i + 3]) * 16), y = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
-      const s = (ids[id] ??= { n: 0, sum: 0, max: 0, min: 1e9, emissive: 0 });
-      s.n++; s.sum += y; s.max = Math.max(s.max, y); s.min = Math.min(s.min, y); s.emissive += p[3] + p[4] + p[5];
+      const s = (ids[id] ??= { n: 0, sum: 0, max: 0, min: 1e9, emissive: 0, ys: [], rb: [] });
+      s.n++; s.sum += y; s.max = Math.max(s.max, y); s.min = Math.min(s.min, y); s.emissive += p[3] + p[4] + p[5]; s.ys.push(y); s.rb.push(p[0] / Math.max(p[2], 1e-4));
     }
-    for (const s of Object.values(ids)) s.mean = s.sum / s.n;
+    for (const s of Object.values(ids)) { const med = (a) => a.sort((x, y) => x - y)[a.length >> 1]; s.mean = s.sum / s.n; s.median = med(s.ys); s.warm = med(s.rb); delete s.ys; delete s.rb; }
     return { ids, bad };
   }, [W, H]);
 }
@@ -37,7 +37,7 @@ const clean = (name, errors) => check(`${name}: 控制台干净`, errors.length 
 
 const suites = {
   async presets(open) {
-    for (const model of ['pixiv-sample', 'seed-san']) {
+    for (const model of ['pixiv-sample', 'seed-san', 'alicia']) {
       const { page, errors } = await open(`model=${model}`, [W, H]);
       let bad = 0, face = 0, n = 0;
       for (const preset of ['noon', 'classic', 'rim', 'back', 'neon']) {
@@ -96,6 +96,49 @@ const suites = {
     });
     check('M0 色卡 Unlit 误差 ≤ 1/255', err.n === 24 && err.worst <= 1, `max=${err.worst.toFixed(3)} (${err.n} 色)`);
     clean('标定场', errors);
+  },
+  async seam(open) {
+    // 灰模消掉贴图差异，只比较光照：正背光时脸与裸露皮肤都在暗部，亮度与色调必须一致
+    await Promise.all(['pixiv-sample', 'seed-san', 'alicia'].map(async (model) => {
+      const { page } = await open(`model=${model}`, [W, H]);
+      const s = await stats(page, { preset: 'back', view: ['bust', 0], u: { gray: 1 } });
+      const a = s.ids[FACE], b = s.ids[SKIN];
+      const jump = Math.abs(a.median / b.median - 1), tone = Math.abs(a.warm / b.warm - 1);
+      check(`M2 ${model} 脸/脖子亮度跳变 < 8%`, b.n > 100 && jump < 0.08 && tone < 0.08, `亮度 ${(jump * 100).toFixed(1)}% 色调 ${(tone * 100).toFixed(1)}% 皮肤像素=${b.n}`);
+      await page.close();
+    }));
+  },
+  async gray(open) {
+    // LT-05：统一灰 Albedo 后，五类材质仅凭光照响应就要能两两区分
+    const { page } = await open('mode=lookdev', [768, 384]);
+    await frame(page, { sceneOnly: true, preset: 'classic', view: ['full', 0, 4.6], u: { gray: 1 } });
+    const balls = await page.evaluate(async () => {
+      const { engine } = window.__app, out = {}, G = 15;
+      const from = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
+      const seen = {};
+      const meshes = [];
+      engine.scene.traverse((o) => { if (/^ball-(skin|metal|stocking|patent|cloth)$/.test(o.name) && o.position.x > 0) meshes.push(o); });
+      for (const o of meshes) {
+        const c = o.getWorldPosition(o.position.clone()), e = c.clone(); e.y += o.geometry.parameters.radius;
+        c.project(engine.camera); e.project(engine.camera);
+        const r = Math.abs(e.y - c.y) * 0.5 * 384 * 0.92, x = (c.x * 0.5 + 0.5) * 768, y = (0.5 - c.y * 0.5) * 384, v = [];
+        for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+          const u = (i / (G - 1)) * 2 - 1, w = (j / (G - 1)) * 2 - 1;
+          if (u * u + w * w > 1) continue;
+          const p = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, Math.round(x + u * r), Math.round(y + w * r), 1, 1, 0);
+          v.push(...[0, 1, 2].map((k) => Math.min(1.5, from(p[k])) ** (1 / 2.2)));
+        }
+        out[o.name.slice(5)] = v;
+      }
+      return out;
+    });
+    const n = Object.keys(balls), pairs = [];
+    for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) {
+      const a = balls[n[i]], b = balls[n[j]];
+      pairs.push([`${n[i]}-${n[j]}`, Math.sqrt(a.reduce((s, x, k) => s + (x - b[k]) ** 2, 0) / a.length)]);
+    }
+    pairs.sort((a, b) => a[1] - b[1]);
+    check('LT-05 灰模五材质两两可分（RMS > 0.08）', n.length === 5 && pairs[0][1] > 0.08, pairs.slice(0, 4).map(([k, d]) => `${k}=${d.toFixed(3)}`).join(' '));
   },
   async webgl2(open) {
     const [a, b] = await Promise.all([open('', [W, H]), open('forceWebGL=1', [W, H])]);

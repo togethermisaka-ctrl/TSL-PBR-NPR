@@ -1,20 +1,23 @@
-import { Color, MeshPhysicalNodeMaterial, type DataTexture, type Side, type Texture } from 'three/webgpu';
+import { BackSide, Color, DoubleSide, FrontSide, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, type DataTexture, type Side, type Texture } from 'three/webgpu';
 import type { MatKind } from '../../assets/classifier';
 import {
-  Fn, If, dot, emissive, float, max, metalness, min, mix, mrt, normalView, output, positionViewDirection,
-  roughness, screenUV, smoothstep, texture, uniform, uv, vec3, vec4, directionToColor, diffuseColor, saturate, type N,
+  Fn, If, dot, emissive, float, luminance, max, metalness, min, mix, mrt, normalView, output, positionViewDirection,
+  roughness, screenUV, smoothstep, step, texture, uniform, uv, vec3, vec4, directionToColor, diffuseColor, saturate, type N,
 } from '../compat';
 import { StylizedPhysicalLightingModel, dbgDiffuse, dbgSpecular, type StylizedOptions } from '../lighting/StylizedPhysicalLightingModel';
 import { bangsShadow } from '../nodes/bangsShadow';
 import { eyeParallax } from '../nodes/eyeParallax';
 import { faceSdf } from '../nodes/faceSdf';
 import { hairKajiyaKay } from '../nodes/hairKajiyaKay';
-import { characterClipPos, headQ, linearDepth } from '../nodes/space';
+import { skinMask } from '../nodes/skinMask';
+import type { RampRow } from '../nodes/toonRamp';
+import { characterClipPos, linearDepth } from '../nodes/space';
 import { U } from '../uniforms';
 
 /** 渲染期共享的纹理资源（管线与烘焙产物）。 */
 export interface SharedTextures {
   faceSdf: DataTexture;
+  ramp: DataTexture;
   strandNoise: DataTexture;
   hairDepth: Texture;
   eyeColor: Texture;
@@ -40,33 +43,45 @@ export interface SourceMaps {
 }
 
 interface KindParams {
-  id: number; rough: number; metal: number; specular?: number; ibl?: number;
-  shadow: string; sss?: string; rim: number; sheen?: number; clearcoat?: number; clamp?: boolean;
+  id: number; row: RampRow; rough: number; metal: number; specular?: number; ibl?: number;
+  rim: number; sheen?: number; fuzz?: number; clearcoat?: number; clamp?: boolean;
 }
 
-const SKIN_SHADOW = '#e0a294', CLOTH_SHADOW = '#8f98c0';
+const SKIN = { rough: 0.6, specular: 0.15, ibl: 0.1 };
 export const KINDS: Record<MatKind, KindParams> = {
-  // 脸与身体皮肤共用同一套暗部色 / SSS / 高光权重，这是消除插头感的前提
-  face: { id: 1, rough: 0.6, metal: 0, specular: 0.15, ibl: 0.1, shadow: SKIN_SHADOW, sss: '#e87860', rim: 0.7, clamp: true },
-  skin: { id: 2, rough: 0.6, metal: 0, specular: 0.15, ibl: 0.1, shadow: SKIN_SHADOW, sss: '#e87860', rim: 0.8, clamp: true },
-  hair: { id: 3, rough: 0.65, metal: 0, specular: 0.1, ibl: 0.15, shadow: '#9088b8', rim: 1 },
-  iris: { id: 4, rough: 0.3, metal: 0, specular: 0, ibl: 0.05, shadow: '#c8c0d8', rim: 0 },
-  eye: { id: 5, rough: 0.5, metal: 0, specular: 0, ibl: 0.05, shadow: '#c8c0d8', rim: 0, clamp: true },
-  eyeHighlight: { id: 6, rough: 0.5, metal: 0, specular: 0, ibl: 0, shadow: '#ffffff', rim: 0 },
-  brow: { id: 7, rough: 0.8, metal: 0, specular: 0, ibl: 0, shadow: '#c0b0c0', rim: 0 },
-  cloth: { id: 8, rough: 0.88, metal: 0, specular: 0.6, ibl: 0.3, shadow: CLOTH_SHADOW, rim: 1, sheen: 0.35 },
-  metal: { id: 9, rough: 0.25, metal: 1, shadow: CLOTH_SHADOW, rim: 1 },
-  patent: { id: 10, rough: 0.45, metal: 0, ibl: 0.8, shadow: CLOTH_SHADOW, rim: 1, clearcoat: 1 },
-  stocking: { id: 11, rough: 0.7, metal: 0, specular: 0.5, ibl: 0.3, shadow: '#8a7f98', rim: 1, sheen: 0.8 },
-  glass: { id: 12, rough: 0.1, metal: 0, shadow: '#ffffff', rim: 0 },
+  // 脸与身体皮肤：同一行 Ramp、同一组高光/IBL 权重
+  face: { id: 1, row: 'skin', metal: 0, ...SKIN, rim: 0.7, clamp: true },
+  skin: { id: 2, row: 'skin', metal: 0, ...SKIN, rim: 0.8, clamp: true },
+  hair: { id: 3, row: 'hair', rough: 0.65, metal: 0, specular: 0.1, ibl: 0.15, rim: 1 },
+  iris: { id: 4, row: 'eye', rough: 0.3, metal: 0, specular: 0, ibl: 0.05, rim: 0 },
+  eye: { id: 5, row: 'eye', rough: 0.5, metal: 0, specular: 0, ibl: 0.05, rim: 0, clamp: true },
+  eyeHighlight: { id: 6, row: 'neutral', rough: 0.5, metal: 0, specular: 0, ibl: 0, rim: 0 },
+  brow: { id: 7, row: 'eye', rough: 0.8, metal: 0, specular: 0, ibl: 0, rim: 0 },
+  cloth: { id: 8, row: 'cloth', rough: 0.88, metal: 0, specular: 0.6, ibl: 0.3, rim: 1, sheen: 0.3, fuzz: 0.8 },
+  metal: { id: 9, row: 'hard', rough: 0.25, metal: 1, rim: 1 },
+  patent: { id: 10, row: 'hard', rough: 0.45, metal: 0, ibl: 0.8, rim: 1, clearcoat: 1 },
+  stocking: { id: 11, row: 'stocking', rough: 0.7, metal: 0, specular: 0.5, ibl: 0.3, rim: 1, sheen: 0.2, fuzz: 0.9 },
+  glass: { id: 12, row: 'neutral', rough: 0.1, metal: 0, rim: 0 },
+  veil: { id: 13, row: 'cloth', rough: 0.9, metal: 0, specular: 0.3, ibl: 0.2, rim: 0, sheen: 0.5, fuzz: 0.25 },
 };
+
+/** 这些材质接收 ShadowMap；脸用 SDF、头发自投影太碎，都不接收 */
+export const receivesShadow = (k: MatKind) => ['skin', 'cloth', 'metal', 'patent', 'stocking'].includes(k);
+
+export interface MaterialOptions {
+  hasIris?: boolean;
+  /** 与脸共用图集时的参考肤色，启用逐像素皮肤判定 */
+  skinReference?: Color;
+  /** 半透明双 Pass 的角色 */
+  pass?: 'prepass' | 'blend' | 'back' | 'front';
+}
 
 const isDebug = (mode: number): N => U.debugMode.equal(mode).and(screenUV.x.lessThan(U.splitX));
 
 export class CharacterMaterial extends MeshPhysicalNodeMaterial {
   private stylized: StylizedOptions;
 
-  constructor(readonly kind: MatKind, src: SourceMaps, shared: SharedTextures, opts: { hasIris?: boolean } = {}) {
+  constructor(readonly kind: MatKind, src: SourceMaps, shared: SharedTextures, opts: MaterialOptions = {}) {
     super();
     const k = KINDS[kind];
     const self = this as any;
@@ -74,6 +89,9 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     if (src.side !== undefined) this.side = src.side;
     this.alphaTest = src.alphaTest ?? 0;
     this.transparent = src.transparent ?? false;
+    if (opts.pass === 'prepass') { this.transparent = false; this.alphaTest = 0.72; } // 实心主体先写深度
+    if (opts.pass === 'back') this.side = BackSide;
+    if (opts.pass === 'front') this.side = FrontSide;
     this.depthWrite = !this.transparent;
 
     // ── 固有色 ──
@@ -83,12 +101,17 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     const tex: N = src.map ? texture(src.map, uvNode ?? uv(src.map.channel)) : vec4(1);
     let albedo: N = tex.rgb.mul(tint);
     if (caustic) albedo = albedo.add(albedo.mul(caustic).mul(U.irisCaustic).mul(2));
-    if (kind === 'stocking') {
-      // 单层不透明：正视透肉，掠射变深
-      const ndv = saturate(dot(normalView, positionViewDirection));
-      albedo = mix(albedo, vec3(0.75, 0.45, 0.36), ndv.pow(2.5).mul(0.55));
+    const ndv = saturate(dot(normalView, positionViewDirection));
+    if (kind === 'stocking') albedo = mix(albedo, vec3(0.75, 0.45, 0.36), ndv.pow(2.5).mul(0.55)); // 正视透肉
+    const skin: N = opts.skinReference ? skinMask(albedo, opts.skinReference) : null;
+    let alpha: N = tex.a.mul(src.opacity ?? 1);
+    // 薄纱不能用反向外扩壳，改为掠射压暗 + 增厚来统一线稿感
+    if (kind === 'veil') {
+      const edge = ndv.oneMinus().pow(3);
+      albedo = albedo.mul(mix(float(1), float(0.45), edge));
+      alpha = saturate(alpha.add(edge.mul(0.5).mul(alpha)));
     }
-    self.colorNode = vec4(mix(albedo, vec3(0.5), U.gray), tex.a.mul(src.opacity ?? 1));
+    self.colorNode = vec4(mix(albedo, vec3(0.5), U.gray), alpha);
 
     // ── PBR 参数：有贴图用贴图，否则用材质类默认值 ──
     this.roughness = src.roughness ?? k.rough;
@@ -108,31 +131,39 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     }
 
     // ── 光照 ──
-    const shadowTint = uniform(new Color(k.shadow));
-    this.stylized = { clearcoat: !!k.clearcoat, sheen: !!k.sheen, shadowTint, specular: k.specular, iblSpecular: k.ibl };
-    if (k.sss) this.stylized.sssColor = uniform(new Color(k.sss));
-    if (k.clamp) this.stylized.luminanceClamp = U.faceClamp;
+    const toSkin = (v: number | undefined, sk: number): N => (skin ? mix(float(v ?? 1), float(sk), skin) : v === undefined ? undefined : float(v));
+    this.stylized = {
+      clearcoat: !!k.clearcoat, sheen: !!k.sheen, ramp: shared.ramp, row: k.row, coatGain: k.clearcoat ? 3 : undefined,
+      specular: toSkin(k.specular, SKIN.specular), iblSpecular: toSkin(k.ibl, SKIN.ibl),
+    };
+    if (skin) {
+      this.stylized.skinMask = skin;
+      if (k.sheen) self.sheenNode = vec3(this.sheenColor.r, this.sheenColor.g, this.sheenColor.b).mul(k.sheen).mul(skin.oneMinus());
+    }
+    if (k.clamp || skin) this.stylized.luminanceClamp = { max: U.faceClamp, weight: k.clamp ? float(1) : skin };
+    if (kind === 'stocking') this.stylized.diffuseMod = mix(float(0.08), float(0.9), ndv.pow(1.6)); // 掠射处纱线密度高
+    if (kind === 'patent') this.stylized.diffuseMod = float(0.6);
+    if (kind === 'cloth') this.stylized.diffuseMod = skin ? mix(float(0.85), float(1), skin) : float(0.85); // 纤维自遮挡
+    // 掠射边：布料是中性绒光（深色布上要收敛，否则像落灰），皮肤是暖色次表面透光
+    const isSkin = kind === 'face' || kind === 'skin';
+    if (k.fuzz || isSkin) {
+      const graze = ndv.oneMinus();
+      const fuzz = k.fuzz ? vec3(graze.pow(kind === 'stocking' ? 7 : 2.5).mul(k.fuzz).mul(mix(float(0.12), float(1), luminance(diffuseColor.rgb).mul(2).min(1)))) : vec3(0);
+      const glow = vec3(0.9, 0.3, 0.2).mul(graze.pow(2.5)).mul(0.45);
+      const edge: N = isSkin ? glow : skin ? mix(fuzz, glow, skin) : fuzz;
+      this.stylized.extraSpecular = (_L, c, lit) => c.mul(edge).mul(lit.mul(0.7).add(0.3));
+    }
 
     let sdfView: N = null;
     if (kind === 'face') {
       const f = faceSdf(shared.faceSdf);
-      this.stylized.litOverride = (lit, band) => ({ lit: mix(lit, f.lit, f.mask), band: mix(band, f.band, f.mask) });
+      this.stylized.shadeOverride = (u) => mix(u, f.shade, f.mask);
       this.stylized.occlusion = () => bangsShadow(shared.hairDepth);
       const line = smoothstep(0, 0.012, f.field.sub(f.threshold).abs()).oneMinus();
       sdfView = mix(vec3(0.05), mix(vec3(f.field), vec3(0.1, 1, 0.3), line), f.mask);
-    } else if (kind === 'skin') {
-      // 下颌在脖子上的投影：高度随主光俯仰变化
-      const q = headQ();
-      const el = saturate(dot(U.keyDirWorld, U.headUp));
-      const len = mix(float(0.25), float(1.1), el);
-      const near = smoothstep(1.0, 1.4, q.xz.length()).oneMinus();
-      const below = q.y.add(1).negate();
-      const neck = smoothstep(len.mul(0.75), len, below).oneMinus().mul(smoothstep(-0.3, -0.1, below));
-      this.stylized.occlusion = () => neck.mul(near).mul(smoothstep(-0.2, 0.2, dot(U.headForward, U.keyDirWorld))).oneMinus();
     } else if (kind === 'iris' || kind === 'eye' || kind === 'brow' || kind === 'eyeHighlight') {
       // 眼部不吃脸部阴影，只随头部朝向整体柔和变化
-      const lit = smoothstep(-0.7, 0.4, dot(U.headForward, U.keyDirWorld));
-      this.stylized.litOverride = () => ({ lit, band: float(0) });
+      this.stylized.shadeOverride = () => smoothstep(-0.7, 0.4, dot(U.headForward, U.keyDirWorld));
     } else if (kind === 'hair') {
       this.stylized.extraSpecular = (L, c, lit) => hairKajiyaKay(shared.strandNoise, L, c, diffuseColor.rgb, lit);
     }
@@ -148,10 +179,10 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
       If(isDebug(4), () => { c.rgb.assign(vec3(1, roughness, metalness)); });
       If(isDebug(5), () => { c.rgb.assign(sdfView ?? vec3(0.02)); });
       If(isDebug(9), () => { c.rgb.assign(mix(dbgDiffuse, dbgSpecular, float(U.debugAlt))); });
-      If(isDebug(11), () => { c.rgb.assign(idColor(k.id)); });
+      If(isDebug(11), () => { c.rgb.assign(skin ? mix(idColor(k.id), idColor(KINDS.skin.id), skin) : idColor(k.id)); });
       return c;
     })();
-    self.mrtNode = mrt({ output, normal: vec4(directionToColor(normalView), k.rim), emissive: vec4(emissive, k.id / 16) });
+    self.mrtNode = mrt({ output, normal: vec4(directionToColor(normalView), k.rim), emissive: vec4(emissive, skin ? mix(float(k.id), float(KINDS.skin.id), step(0.5, skin)).div(16) : k.id / 16) });
   }
 
   setupLightingModel(): any {
@@ -161,6 +192,18 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
   // 光照选项不在节点图里，必须显式进缓存键，否则不同 kind 会共用着色器
   customProgramCacheKey() {
     return super.customProgramCacheKey() + this.uuid;
+  }
+}
+
+/** Hair Depth 专用：只写深度。半透明发梢用较低阈值，避免细碎发丝也投影 */
+export class HairDepthMaterial extends MeshBasicNodeMaterial {
+  constructor(src: SourceMaps) {
+    super();
+    this.name = `${src.name}:hairDepth`;
+    this.side = DoubleSide;
+    this.alphaTest = src.transparent ? 0.35 : src.alphaTest ?? 0;
+    if (src.map) (this as any).colorNode = vec4(vec3(1), texture(src.map, uv(src.map.channel)).a);
+    (this as any).vertexNode = characterClipPos();
   }
 }
 

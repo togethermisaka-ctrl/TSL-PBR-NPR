@@ -1,9 +1,10 @@
 import type { DataTexture } from 'three/webgpu';
-import { abs, acos, clamp, dot, float, fwidth, length, max, mix, smoothstep, texture, vec2, type N } from '../compat';
+import { abs, acos, clamp, dot, float, length, max, mix, smoothstep, texture, vec2, type N } from '../compat';
 import { U } from '../uniforms';
 import { headQ } from './space';
 
-export interface FaceSdfResult { lit: N; band: N; mask: N; field: N; threshold: N }
+/** shade 为 Ramp 横坐标，0.5 是明暗交界 */
+export interface FaceSdfResult { shade: N; mask: N; field: N; threshold: N }
 
 /** 双通道 360° Face SDF。mask 之外（耳、颈、后脑）由调用方回退到 Lambert。 */
 export function faceSdf(sdf: DataTexture): FaceSdfResult {
@@ -22,11 +23,9 @@ export function faceSdf(sdf: DataTexture): FaceSdfResult {
   const back = smoothstep(0.45, 0.55, t);
   const field = mix(mix(a.r, a.g, back), mix(b.r, b.g, back), smoothstep(-0.05, 0.05, rDot)).toVar();
 
-  const w = max(U.faceSoft, fwidth(field).mul(0.75));
-  const lit = smoothstep(t.sub(w), t.add(w), field);
-  const band = smoothstep(0, 0.06, abs(field.sub(t))).oneMinus();
+  const shade = field.sub(t).mul(U.faceContrast).add(0.5);
   const mask = smoothstep(0.0, 0.3, q.z)
     .mul(smoothstep(-1.08, -0.92, q.y))
     .mul(smoothstep(0.88, 1.0, abs(q.x)).oneMinus());
-  return { lit, band, mask, field, threshold: t };
+  return { shade, mask, field, threshold: t };
 }

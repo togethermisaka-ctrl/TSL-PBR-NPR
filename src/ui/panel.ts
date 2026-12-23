@@ -1,9 +1,10 @@
 import { Pane } from 'tweakpane';
 import type { Engine } from '../engine/Engine';
 import { PRESETS } from '../lookdev/presets';
+import { rampParams } from '../tsl/nodes/toonRamp';
 import { DEBUG_VIEWS, U } from '../tsl/uniforms';
 
-export const MODELS = { 'pixiv 示例': 'pixiv-sample', 'Seed-san': 'seed-san' };
+export const MODELS = { 'pixiv 示例': 'pixiv-sample', 'Seed-san': 'seed-san', 'Alicia (VRM0)': 'alicia' };
 
 export function createPanel(engine: Engine, state: { model: string; preset: string }, onError: (e: unknown) => void) {
   const pane = new Pane({ title: 'TSL PBR-NPR', container: document.getElementById('panel')! }) as any;
@@ -17,6 +18,8 @@ export function createPanel(engine: Engine, state: { model: string; preset: stri
   cam.on('change', (e: any) => engine.view(e.value));
 
   const u = (f: any, node: any, label: string, min: number, max: number, step = 0.001) => f.addBinding(node, 'value', { label, min, max, step });
+  const ramp = (f: any, key: keyof typeof rampParams, label: string, min: number, max: number) =>
+    f.addBinding(rampParams, key, { label, min, max }).on('change', () => engine.rebakeRamp());
   const light = pane.addFolder({ title: '主光' });
   light.addBinding(engine.light, 'az', { label: '方位', min: -180, max: 360, step: 1 });
   light.addBinding(engine.light, 'el', { label: '俯仰', min: -60, max: 89, step: 1 });
@@ -25,8 +28,9 @@ export function createPanel(engine: Engine, state: { model: string; preset: stri
   light.addBinding(engine.light, 'spin', { label: '自转 °/s', min: 0, max: 90, step: 1 });
 
   const look = pane.addFolder({ title: '风格', expanded: false });
-  u(look, U.celMid, '明暗中点', -0.4, 0.3); u(look, U.celSoft, '明暗软度', 0.01, 0.25);
-  u(look, U.sssStrength, '交界血色', 0, 1); u(look, U.giEqualization, 'GI 均一', 0, 1);
+  u(look, U.celMid, '明暗中点', -0.4, 0.3); ramp(look, 'softness', '明暗软度', 0.2, 4);
+  ramp(look, 'sssStrength', '交界血色', 0, 1); ramp(look, 'shadowDepth', '阴影深度', 0, 1.6);
+  u(look, U.selfShadow, '自阴影', 0, 1); u(look, U.giEqualization, 'GI 均一', 0, 1);
   u(look, U.bangsStrength, '刘海投影', 0, 1); u(look, U.bangsOffset, '投影距离 m', 0, 0.03, 0.0005);
   u(look, U.seeThrough, '透视刘海', 0, 1);
   u(look, U.hairSpec, '天使环', 0, 1.5); u(look, U.ringLift, '环高度', 0, 1.2);

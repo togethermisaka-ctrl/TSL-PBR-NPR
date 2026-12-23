@@ -26,11 +26,10 @@ export const U = {
   pxScale: uniform(1), // 以 1080p 高为基准的像素缩放
   // 阴影 / 皮肤
   celMid: uniform(0.0),
-  celSoft: uniform(0.04),
+  selfShadow: uniform(0.85),
   indirectMin: uniform(new Color(0.15, 0.15, 0.18)),
   giEqualization: uniform(0.9),
-  sssStrength: uniform(0.35),
-  faceSoft: uniform(0.025),
+  faceContrast: uniform(1),
   faceClamp: uniform(0.9),
   bangsOffset: uniform(0.012),
   bangsStrength: uniform(1),

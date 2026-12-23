@@ -5,6 +5,7 @@ import {
   Fn, If, attribute, cameraProjectionMatrix, clamp, cross, float, length, luminance, max, mix, modelViewMatrix, mrt, normalLocal, normalize,
   output, saturate, screenSize, screenUV, sqrt, tangentGeometry, tangentLocal, texture, uniform, uv, varying, vec3, vec4, type N,
 } from '../compat';
+import { skinMask } from '../nodes/skinMask';
 import { characterClipPos } from '../nodes/space';
 import { U } from '../uniforms';
 import { seeThrough, type SharedTextures, type SourceMaps } from './characterMaterial';
@@ -12,11 +13,11 @@ import { seeThrough, type SharedTextures, type SourceMaps } from './characterMat
 const WEIGHT: Partial<Record<MatKind, number>> = { face: 0.55, skin: 0.8, hair: 0.9 };
 
 /** 该类材质是否需要描边壳（眼部、玻璃不要） */
-export const wantsOutline = (k: MatKind) => !['iris', 'eye', 'eyeHighlight', 'brow', 'glass'].includes(k);
+export const wantsOutline = (k: MatKind) => !['iris', 'eye', 'eyeHighlight', 'brow', 'glass', 'veil'].includes(k);
 
 /** 反向外扩描边。切线空间平滑法线随蒙皮后的 TBN 还原，外扩在裁剪空间按像素进行。 */
 export class OutlineMaterial extends MeshBasicNodeMaterial {
-  constructor(kind: MatKind, src: SourceMaps, shared: SharedTextures) {
+  constructor(kind: MatKind, src: SourceMaps, shared: SharedTextures, skinReference?: Color) {
     super();
     const self = this as any;
     this.name = `${src.name}:outline`;
@@ -46,13 +47,15 @@ export class OutlineMaterial extends MeshBasicNodeMaterial {
     })();
 
     const tex: N = src.map ? texture(src.map, uv(src.map.channel)) : vec4(1);
-    const base = tex.rgb.mul(uniform(src.color.clone()));
+    const base = mix(tex.rgb.mul(uniform(src.color.clone())), vec3(0.5), U.gray);
     // 提饱和 + 压明度；皮肤偏深棕红而不是黑
     const y = luminance(base);
     const sat = saturate(mix(vec3(y), base, 1.35));
-    const skin = kind === 'face' || kind === 'skin';
-    const tint = new Color(skin ? '#c8604c' : '#8088a8');
-    const col = sat.mul(skin ? 0.42 : 0.28).mul(mix(vec3(1), vec3(tint.r, tint.g, tint.b), 0.5)).mul(U.outlineLight);
+    const style = (hex: string, v: number) => { const c = new Color(hex); return mix(vec3(1), vec3(c.r, c.g, c.b), 0.5).mul(v); };
+    const skinStyle = style('#c8604c', 0.42), otherStyle = style('#8088a8', 0.28);
+    const styled = kind === 'face' || kind === 'skin' ? skinStyle
+      : skinReference ? mix(otherStyle, skinStyle, skinMask(base, skinReference)) : otherStyle;
+    const col = sat.mul(styled).mul(U.outlineLight);
     self.colorNode = vec4(col, tex.a);
 
     const nVary = varying(nView);

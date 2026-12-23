@@ -1,4 +1,5 @@
-import { Color, Group, Mesh, MeshBasicNodeMaterial, PlaneGeometry, SphereGeometry } from 'three/webgpu';
+import { Color, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, PlaneGeometry, SphereGeometry, SRGBColorSpace } from 'three/webgpu';
+import { setupPart } from '../assets/CharacterLoader';
 import type { MatKind } from '../assets/classifier';
 import { CharacterMaterial, type SharedTextures } from '../tsl/materials/characterMaterial';
 
@@ -36,5 +37,30 @@ export function createCalibrationRig(shared: SharedTextures): Group {
   ball(0.95, 1.08, 0.17, 'stocking', '#1c1a20');
   ball(1.35, 1.08, 0.17, 'patent', '#7a1f2c');
   ball(1.15, 0.66, 0.17, 'cloth', '#f0f0f0');
+
+  // 半透明双 Pass 测试件：薄纱圆筒（前后壁必须都看得见）与渐隐发片
+  const veil = new Mesh(new CylinderGeometry(0.16, 0.24, 0.5, 48, 8, true), undefined);
+  veil.position.set(1.9, 1.1, 0);
+  setupPart(veil, { name: 'veil', color: new Color('#e6ecff'), transparent: true, opacity: 0.35, side: DoubleSide }, 'veil', shared);
+  g.add(veil);
+  const strand = new Mesh(new PlaneGeometry(0.4, 0.5, 1, 1), undefined);
+  strand.position.set(-1.9, 1.1, 0);
+  setupPart(strand, { name: 'strand', color: new Color('#5a86c8'), map: strandTexture(), transparent: true, side: DoubleSide }, 'hair', shared);
+  g.add(strand);
   return g;
+}
+
+/** 发片贴图：根部不透明、梢部按发束渐隐 */
+function strandTexture(): DataTexture {
+  const n = 128, d = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const v = j / (n - 1), lock = Math.abs(((i / n) * 6) % 1 - 0.5) * 2; // v=1 为根部
+    const a = Math.min(1, Math.max(0, (v - 0.55 * lock) * 3));
+    d.set([255, 255, 255, a * 255], (j * n + i) * 4);
+  }
+  const t = new DataTexture(d, n, n);
+  t.colorSpace = SRGBColorSpace;
+  t.minFilter = t.magFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }

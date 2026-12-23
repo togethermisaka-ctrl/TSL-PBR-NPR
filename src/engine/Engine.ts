@@ -11,6 +11,7 @@ import { PRESETS, dirFromAzEl, kelvinToColor, type TodPreset } from '../lookdev/
 import { Life } from '../presentation/Life';
 import type { SharedTextures } from '../tsl/materials/characterMaterial';
 import { createStrandNoise } from '../tsl/nodes/hairKajiyaKay';
+import { bakeRamp, rampParams } from '../tsl/nodes/toonRamp';
 import { AnimePipeline } from '../tsl/pipeline/AnimePipeline';
 import { U } from '../tsl/uniforms';
 
@@ -44,14 +45,14 @@ export class Engine {
     this.renderer.setPixelRatio(opt.ci ? 1 : Math.min(devicePixelRatio, 2));
     this.pipeline = new AnimePipeline(this.renderer, this.scene, this.camera);
     this.shared = {
-      faceSdf: bakeFaceSdf(), strandNoise: createStrandNoise(),
+      faceSdf: bakeFaceSdf(), ramp: bakeRamp(), strandNoise: createStrandNoise(),
       hairDepth: this.pipeline.hair.depthTexture!, eyeColor: this.pipeline.eye.texture, eyeDepth: this.pipeline.eye.depthTexture!,
     };
 
     const { key } = this;
     key.userData.role = 'key';
     key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.radius = 4;
     key.shadow.normalBias = 0.02;
     Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 12 });
@@ -88,7 +89,7 @@ export class Engine {
 
   async load(url: string) {
     const ticket = ++this.loadTicket;
-    const c = await loadCharacter(url, this.shared);
+    const c = await loadCharacter(url, this.shared, this.renderer);
     if (ticket !== this.loadTicket) return VRMUtils.deepDispose(c.root); // 期间又选了别的角色
     if (this.character) {
       this.scene.remove(this.character.root);
@@ -187,6 +188,9 @@ export class Engine {
     U.envIrradiance.value.copy(this.envAverage).multiplyScalar(ibl * Math.PI);
     U.outlineLight.value.copy(U.keyColor.value).multiplyScalar(0.7).add(this.envAverage.clone().multiplyScalar(ibl));
   }
+
+  /** 改过 rampParams 后原地重烘 */
+  rebakeRamp() { bakeRamp(rampParams, this.shared.ramp); }
 
   setDebug(mode: number, alt = 0) {
     U.debugMode.value = mode;

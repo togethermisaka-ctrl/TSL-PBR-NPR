@@ -1,5 +1,5 @@
 import {
-  Color, DepthFormat, DepthTexture, FloatType, HalfFloatType, MeshBasicNodeMaterial, NearestFilter, NoToneMapping, RenderPipeline,
+  Color, DepthFormat, DepthTexture, FloatType, HalfFloatType, NearestFilter, NoToneMapping, RenderPipeline,
   RenderTarget, SRGBColorSpace, UnsignedByteType, Vector2, type Camera, type Scene, type WebGPURenderer,
 } from 'three/webgpu';
 import {
@@ -8,7 +8,7 @@ import {
 } from '../compat';
 import { depthRim } from '../nodes/depthRim';
 import { gtTonemap } from '../nodes/gtTonemap';
-import { characterClipPos, linearDepth } from '../nodes/space';
+import { linearDepth } from '../nodes/space';
 import { U } from '../uniforms';
 
 export const LAYER = { OPAQUE: 0, HAIR: 1, EYE: 2, TRANSPARENT: 3 } as const;
@@ -37,19 +37,16 @@ export class AnimePipeline {
     bloom: uniform(1), exposure: uniform(0.9), tonemap: uniform(1, 'int'),
   };
 
-  private hairMat = new MeshBasicNodeMaterial();
   private sceneMRT: N;
   private post: RenderPipeline;
+  private resized = true;
   private size = new Vector2();
 
   constructor(private renderer: WebGPURenderer, private scene: Scene, private camera: Camera) {
     (['output', 'normal', 'emissive'] as const).forEach((n, i) => { this.opaque.textures[i].name = n; });
     // 材质自带 mrtNode，单附件 Pass 也按名字匹配输出
-    this.eye.texture.name = this.transparent.texture.name = 'output';
+    this.hair.texture.name = this.eye.texture.name = this.transparent.texture.name = 'output';
     this.opaque.textures[1].type = UnsignedByteType; // rgb=法线 a=Rim 遮罩
-
-    (this.hairMat as any).vertexNode = characterClipPos();
-    this.hairMat.side = 2;
 
     this.sceneMRT = mrt({ output, normal: vec4(directionToColor(normalView), 0), emissive: vec4(emissive, 0) });
     for (const n of ['normal', 'emissive']) this.sceneMRT.setClearColor(n, new Color(0, 0, 0), 0);
@@ -112,6 +109,7 @@ export class AnimePipeline {
     if (this.size.x === w && this.size.y === h) return;
     this.size.set(w, h);
     for (const rt of [this.hair, this.eye, this.opaque, this.transparent]) rt.setSize(w, h);
+    this.resized = true;
     U.pxScale.value = Math.max(0.7, h / 1080);
   }
 
@@ -126,9 +124,14 @@ export class AnimePipeline {
     const layers = camera.layers.mask;
     const pass = (rt: RenderTarget, layer: number) => { camera.layers.set(layer); r.setRenderTarget(rt); r.render(scene, camera); };
 
-    scene.overrideMaterial = this.hairMat;
-    pass(this.hair, LAYER.HAIR);
-    scene.overrideMaterial = null;
+    if (this.resized) {
+      // three 会在 RT 首次使用时插入一次清屏，连共享的 Opaque 深度一起清掉（表现为缩放后闪一帧穿透）。
+      // 在 Opaque 之前先让它发生
+      r.setRenderTarget(this.transparent);
+      r.clear();
+      this.resized = false;
+    }
+    pass(this.hair, LAYER.HAIR); // 层内只有 HairDepthMaterial
     pass(this.eye, LAYER.EYE);
 
     r.setMRT(this.sceneMRT);
