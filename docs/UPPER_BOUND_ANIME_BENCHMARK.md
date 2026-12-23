@@ -1,8 +1,8 @@
-# 上界二游角色视觉基准：Blender Cycles vs TSL-PBR-NPR（原神 & 鸣潮）
+# 上界二游角色视觉基准：Blender EEVEE PBR-NPR vs TSL-PBR-NPR（原神 & 鸣潮）
 
-> **核心原则**：下界（MToon）仅保留作 CI 防倒退底线；100% 视觉 QA 与优化目标锚定 **Blender Cycles / 社区二游上界** 与商业二游实机画质。
+> **核心原则**：下界（MToon）仅保留作 CI 防倒退底线；100% 视觉 QA 与优化目标锚定 **Blender EEVEE 二游 PBR-NPR 上界** 与商业二游实机画质。
 
-![Blender Cycles vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./images/anime_blender_vs_tsl.png)
+![Blender EEVEE PBR-NPR 上界 vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./images/anime_blender_vs_tsl.png)
 
 ---
 
