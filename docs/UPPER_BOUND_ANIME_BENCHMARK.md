@@ -1,40 +1,27 @@
-# 上界二游角色视觉基准：Blender 社区着色器（`lvoxx/LSCherry`）vs TSL-PBR-NPR（原神 & 鸣潮）
+# 早期商业角色对照：为什么作废，留下了什么
 
-> **核心原则**：下界（MToon）仅保留作 CI 防倒退底线；100% 视觉 QA 与优化目标锚定 **Blender 社区二游 PBR-NPR 上界（`lvoxx/LSCherry` `LS Cherry.blend` 原生节点组）** 与商业二游实机画质。
+这份文档原来把 Blender 成片当作“上界”，以逼近它为目标。这个方向已按最高纲领纠正：商业角色和社区 Shader 只是研究样本。对照图已从仓库移除——它们是商业角色的成片，本来就不应公开；其中的“通过”标记也不成立。
 
-![Blender 社区着色器 LSCherry vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./images/anime_blender_vs_tsl.png)
+## 作废的原因
 
----
+| 问题 | 事实 |
+| :-- | :-- |
+| 参考图不可信 | 终末地工程面向 Goo Engine，在原版 Blender 里有 37 个未定义节点，10/23 个活跃材质的面部阴影与边缘光失效；另两个角色套用通用着色器，出现灰脸与塑料反光 |
+| 没有对齐 | 构图、姿势、光照、色调映射都不同，画面差异无法归因 |
+| 输入不同 | 我们这边没有接入那些角色的材质通道，差的主要是素材 |
+| 模型来源 | 曾混入两个二创改模，已从私有网盘删除 |
 
-## 1. 私有 Google Drive 基准资产清单（`tsl-benchmark/`）
+旧的 21 张成片全部作废，不得再引用。当时写下的“差距”和打分也不作为依据。
 
-商业二游角色模型**严禁提交至公开 Git 仓库**，统一托管于私有 Google Drive `tsl-benchmark/` 目录（按需挂载至 Colab 或本地临时目录渲染）：
+T4 上跑过一组 Cycles 材质球（[图](images/blender_upper_bound_t4.png)）。第一行是物理渲染参考；第二、三行是没有角色贴图的着色器球，只说明节点能跑通，不代表那些着色器的效果。当时的 ΔE（8.94～11.69）没有对齐显示变换，不使用。
 
-| 类别 | 文件路径（Google Drive `tsl-benchmark/`） | 用途 |
-| :--- | :--- | :--- |
-| **原神角色模型** | `assets/models/genshin_furina.glb` / `genshin_furina_clean.glb` | 芙宁娜（13 meshes, 11 textures），同模型对比 |
-| **鸣潮角色模型** | `assets/models/wuwa_shorekeeper.tar.gz` / `wuwa_shorekeeper_clean.glb` | 守岸人（FBX + 38 张 PBR-NPR 贴图），同模型对比 |
-| **开源基准角色** | `assets/models/Seed-san.vrm` | 可公开再分发的 VRM1 视觉回归基准角色 |
-| **Khronos PBR 校准** | `assets/models/pbr/*.glb`（7 件） | MetalRough / NormalMirror / ClearCoat / Sheen / Anisotropy / Transmission / USDShaderBall |
-| **Poly Haven HDRI** | `assets/hdri/*.hdr`（5 套） | `studio_small_09` / `sunflowers_puresky` / `kiara_1_dawn` / `kloppenheim_06_puresky` / `neon_photostudio` |
-| **Blender 社区着色器** | `upper-bound-blender/*.tar.gz`（5 套） | `Blender-miHoYo-Shaders` / `Wuwa_Setup_Wizard` / `Blender-StellarToon` / `Kytheras-ZZZ-Shader` / `LSCherry` |
-| **基准产出报告** | `reports/anime_blender_vs_tsl.png`、`reports/upper_bound_contact_sheet.png`、`reports/upper_bound_metrics.json` | 视觉上界对照图与 ΔE / 过曝指标 |
+## 留下的普遍问题
 
----
+剔除与具体角色有关的部分，有四条在我们自己的测试角色上也能复现，已转成核心的待办：
 
-## 2. 肉眼视觉差距诊断（原神 · 芙宁娜 & 鸣潮 · 守岸人）
-
-同模型、同半身/全身机位、同主光方位（`Az=45°, El=25°`）下，当前 TSL-PBR-NPR WebGPU 相对 Blender Cycles 上界暴露出 4 项核心视觉短板：
-
-1. **整体画面发平、缺少体积暗部与 AO 深度**：Blender Cycles 在刘海下缘、颈部、裙摆褶皱与衣领夹角处形成自然柔和的层次阴影；TSL-PBR-NPR 当前间接光保底偏高且缺乏接触阴影/环境遮蔽层次，整体偏“贴纸感”。
-2. **发丝与内轮廓描边脏点/断线**：芙宁娜发丝边缘与守岸人薄纱/蝴蝶结细节处出现颗粒状脏描边与断层，而干净的二游上界需要随距离衰减且无内轮廓噪点的精准边缘线。
-3. **服饰 PBR 材质质感与对比度不足**：芙宁娜礼帽金饰、蓝白裙摆光泽与守岸人丝绸/薄纱层次在 TSL-PBR-NPR 中显得偏灰偏哑，缺少物理级 Fresnel 边缘反光与清晰的 Roughness 区分度。
-4. **面部立体感与眼部通透度差距**：当前自动材质分类在非标准 VRM 命名模型上易漏判 `iris`/`eyeHighlight`/`brow`，导致眼球视差焦散与眼部高光 Selective Bloom 未充分发挥。
-
----
-
-## 3. 代码级根因与下一步修复索引
-
-- 核心着色器与能量守恒审计：[AUDIT_CODEX.md](./AUDIT_CODEX.md)
-- 视觉 QA 深度审计（含 20+ Golden 与贴图/SDF 分析）：[AUDIT_VISUAL_QA_CODEX.md](./AUDIT_VISUAL_QA_CODEX.md)
-- Colab Tesla T4 真硬件 WebGPU 验证与性能瓶颈：[COLAB_T4_HARDWARE_BENCHMARK.md](./COLAB_T4_HARDWARE_BENCHMARK.md)
+| 当时的观察 | 归类 | 现状 |
+| :-- | :-- | :-- |
+| 暗部偏平，遮蔽层次不够 | 物理差异 | 查明原因之一是暗部补光绕过了 AO，已修复（PBR-09）；没有屏幕空间 AO |
+| 描边断线、脏点 | 普遍问题 | 未解决，见 [README](../README.md) 已知问题 |
+| 眼睛缺少通透感 | 普遍问题 | 查明是虹膜识别失效，视差与焦散一直没有生效；已修复，三个角色都能识别 |
+| 材质质感弱 | 证据不足 | 测试角色没有金属度/粗糙度贴图，需要合适的样本 |
