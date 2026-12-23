@@ -7,6 +7,41 @@
 > - **上下界夹逼基准**：[BENCHMARK.md](./BENCHMARK.md)（下界 `three-vrm` MToon 3.7.0 同机位同灯光实测对照与上界评估方法）
 > - **Colab GPU CLI 基准手册**：[COLAB_BENCHMARK.md](./COLAB_BENCHMARK.md)（官方 `google-colab-cli` 一键在远端 T4/L4/A100 跑 Tier-2 GPU 门禁 + MToon 下界 + Blender 上界）
 
+---
+
+## 🎯 视觉上界警醒对比：Blender 社区二游上界 vs 当前 TSL-PBR-NPR 实机
+
+> [!WARNING]
+> **铁律（已写入 `CLAUDE.md` 与 `BENCHMARK.md`）**：**下界（MToon）不再作为优化目标**，仅保留为 CI 防倒退底线。本项目 100% 的视觉 QA 与迭代精力只对标**上界——Blender 社区次世代二游 PBR-NPR 渲染与商业二游实机画质**。以下对比图常驻首页，**时刻警醒当前渲染与行业天花板的真实差距**。
+
+### 1. 二游角色视觉对比：Blender 社区上界 vs 当前 TSL-PBR-NPR（实机 Golden）
+
+| Blender 社区二游上界（EEVEE Make Toon） | Blender 社区二游上界（Cycles `ToonRay`） |
+| :---: | :---: |
+| <img src="https://github.com/user-attachments/assets/0659c2c5-5386-4261-8fd1-c6073cd49e81" width="420" alt="Blender Community Anime Shader Upper Bound - EEVEE Make Toon" /> | <img src="https://github.com/user-attachments/assets/8ce7b53a-3f9c-4d67-b0f8-ce71850fd0e5" width="420" alt="Blender Community Anime Shader Upper Bound - Cycles ToonRay" /> |
+| *Blender 社区参考上界（来源：[lvoxx/LSCherry](https://github.com/lvoxx/LSCherry) GPL-3.0）：干净锐利的轮廓线、无锯齿柔和面部光影、自然发丝天使环与眼部通透度* | *Blender Cycles 物理光追上界（来源：[lvoxx/LSCherry](https://github.com/lvoxx/LSCherry) GPL-3.0）：物理级材质反射与二游柔和漫反射的无缝融合* |
+
+| 当前 TSL-PBR-NPR — 正斜光 (`lt02-az45`) | 当前 TSL-PBR-NPR — 正侧光 (`lt02-az90`) | 当前 TSL-PBR-NPR — 近景特写 (`lt03-near`) | 当前 TSL-PBR-NPR — 霓虹夜景 (`lt01-neon`) |
+| :---: | :---: | :---: | :---: |
+| <img src="./tests/visual/golden/lt02-az45.png" width="210" alt="TSL-PBR-NPR lt02-az45" /> | <img src="./tests/visual/golden/lt02-az90.png" width="210" alt="TSL-PBR-NPR lt02-az90" /> | <img src="./tests/visual/golden/lt03-near.png" width="210" alt="TSL-PBR-NPR lt03-near" /> | <img src="./tests/visual/golden/lt01-neon.png" width="210" alt="TSL-PBR-NPR lt01-neon" /> |
+| *轮廓线虚线蚁咬、发丝天使环锯齿块状* | *`az=90°` 面部正中出现硬垂直劈裂线* | *眼白发粉脏污、透视眉左右不对称、轮廓断线* | *缺少干净 Depth Rim，夜景霓虹辉光不足* |
+
+### 2. 物理 PBR 上界对照：Colab T4 Blender Cycles OptiX vs 当前 TSL-PBR-NPR
+
+| Blender 4.2.3 LTS Cycles OptiX 实跑上界（Colab T4） | 当前 TSL-PBR-NPR 实机 PBR 标定场（存在破损项） |
+| :---: | :---: |
+| <img src="./docs/images/blender_upper_bound_t4.png" width="460" alt="Blender 4.2.3 Cycles OptiX Upper Bound on Colab T4" /><br><sub>*注：Row 1 (`pbr_ref`) 为 Cycles OptiX 物理 PBR 基准（ΔE 8.94–11.69，0% 过曝）；Row 2–3 (`wuwa_gw`/`genshin_v34`) 为无角色贴图的着色器球模板冒烟测试，仅用于节点管线连通性验证。*</sub> | <img src="./tests/visual/golden/lookdev.png" width="210" alt="TSL-PBR-NPR lookdev" /> <img src="./tests/visual/golden/pbr04.png" width="210" alt="TSL-PBR-NPR pbr04" /><br><img src="./tests/visual/golden/pbr07.png" width="210" alt="TSL-PBR-NPR pbr07" /> <img src="./tests/visual/golden/pbr05.png" width="210" alt="TSL-PBR-NPR pbr05" /><br><sub>*`lookdev` 金属下半球死黑、`pbr04` 第3列斑马条纹撕裂、`pbr07` 蓝球 90° 象限撕裂、`pbr05` 绒面发黑斑驳*</sub> |
+
+### 3. 当前 Top 5 视觉差距红榜（以视觉 QA 8.5 分为及格线，当前综合 3.5/10）
+
+1. **轮廓线“虚线蚁咬”与 Depth Rim 缺失（2.5/10）**：即便在纯灰模 `lt05-gray.png` 中发丝与轮廓仍大面积出现虚线断层（描边外扩/深度偏移缺陷），且 `lt01-neon`/`lt07-back` 缺乏干净的二游屏幕空间边缘光。
+2. **面部 `az=90°` 中线硬劈裂与眼部脏污（3.5/10）**：正侧光时 Face SDF/法线镜像翻转不连续导致脸上出现刀切般垂直分界线；近景眼白泛粉、透视刘海与眉毛表现不稳。
+3. **PBR 材质破损与金属下半球死黑（3.5/10）**：`pbr04` 清漆局部斑马撕裂、`pbr07` 透射蓝球 90° 象限撕裂、`pbr05` 绒面黑斑；`pbr01/02/06` 金属球下半球缺乏环境反射（对照 Blender Cycles OptiX Row 1）。
+4. **眼部材质自动分类漏检 & 发丝块状锯齿（3.5/10）**：`lt08-debug11.png` 实测 `iris(4)`、`eyeHighlight(6)`、`brow(7)` 均为 `0 px`（全并入 `eye(5)`），导致眼球视差焦散与眼部高光 Selective Bloom 实际上处于空转状态；发丝天使环呈块状锯齿。
+5. **能量守恒与后处理失衡（3.5/10）**：`StylizedPhysicalLightingModel` 覆盖 `directDiffuse` 时丢弃原生 Fresnel/Sheen 能量补偿，Bloom 把白色 UI 标签吹爆却未点亮霓虹高光。详细代码级根因与修复清单见 [docs/AUDIT_CODEX.md](./docs/AUDIT_CODEX.md) 与 [docs/AUDIT_VISUAL_QA_CODEX.md](./docs/AUDIT_VISUAL_QA_CODEX.md)。
+
+---
+
 ## 快速开始与实现状态
 
 ```bash
@@ -40,7 +75,7 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 | PBR 底座 PBR-01~08：能量守恒、镜像法线、AO、清漆、绒面、各向异性、透射、投影耦合（`npm run test:gpu -- pbr`） | ✅ |
 | DrawCall ≤ 60 / 角色（含阴影与后处理） | ✅ 51 / 52 / 56 |
 | NVIDIA FLIP 基线（27 视图，LT-01~08、PBR 资产 + WebGL2）、GitHub Actions | ✅ |
-| 上下界基准：下界（three-vrm MToon，`npm run bench:lower`）已实测；上界（二游实机画面）待素材，方法见 [BENCHMARK.md](./BENCHMARK.md) | ⬜ |
+| 上下界基准：下界仅留作 CI 底线；上界（Blender Cycles OptiX + 社区二游渲染对比）已挂入首页并建档至 [BENCHMARK.md](./BENCHMARK.md) | ✅ 上界对照已就位，持续逼近 |
 | 真机帧率与 GPU 预算（VERIFICATION 5.2） | ⬜ 只有软件渲染环境，待真机测 |
 | AI 贴图（nano banana 3）| 实测结论见 [tests/nano](./tests/nano/README.md)；发梢、睫毛、蕾丝测试件与两张 SDF 已接入 |
 
