@@ -1,5 +1,7 @@
 # WebGPU + Three.js TSL 原生实现次世代二游 PBR-NPR 渲染管线：全网 Deep Research 收敛圣经
 
+> 📑 **配套验收与验证圣经**：请同步查阅 [VERIFICATION.md](./VERIFICATION.md)（8 项真假 PBR-NPR 试金石测试、LookDev 标定场、12 项 Debug View、Playwright + NVIDIA FLIP 视觉回归、WebGPU 性能预算与 M0→M5 门禁）。
+
 > **适用版本与目标**：基于 **Three.js r175–r183+**（`three/webgpu` + `three/tsl` + `RenderPipeline`），面向对标《鸣潮》《明日方舟：终末地》《崩坏：星穹铁道》《绝区零》视觉标准的 Web 端次世代二游角色渲染。
 >
 > **核心结论先行**：
