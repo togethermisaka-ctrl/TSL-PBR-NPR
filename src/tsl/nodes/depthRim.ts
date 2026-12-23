@@ -1,4 +1,4 @@
-import { clamp, dot, float, max, min, mix, length, screenSize, smoothstep, sqrt, vec2, type N } from '../compat';
+import { clamp, dot, float, max, min, mix, length, screenSize, smoothstep, sqrt, step, vec2, type N } from '../compat';
 import { U } from '../uniforms';
 import { linearDepth } from './space';
 
@@ -7,7 +7,7 @@ export function depthRim(depthTex: any, suv: N, nView: N, z: N): N {
   const len = length(nView.xy);
   const dir = nView.xy.div(max(len, 1e-3));
   // 偏移要越过外侧描边壳，否则采到的还是角色自己
-  const px = U.rimPx.mul(sqrt(clamp(float(2.5).div(max(z, 0.1)), 0.4, 1.6))).add(U.outlinePx).mul(U.pxScale);
+  const px = U.rimPx.mul(sqrt(clamp(float(2.5).div(max(z, 0.1)), 0.4, 1.6))).mul(U.pxScale).add(max(U.outlinePx.mul(U.pxScale), U.outlineMin.mul(step(1e-4, U.outlinePx))));
   const duv = vec2(dir.x, dir.y.negate()).mul(px).div(screenSize);
   const tap = (k: number) => smoothstep(0.08, 0.2, linearDepth(depthTex, suv.add(duv.mul(k))).sub(z));
   const edge = mix(tap(1), tap(0.75), 0.35).mul(smoothstep(0.25, 0.55, len));

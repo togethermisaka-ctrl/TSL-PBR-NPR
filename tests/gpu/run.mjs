@@ -29,7 +29,15 @@ async function stats(page, cfg) {
       s.n++; s.sum += y; s.max = Math.max(s.max, y); s.min = Math.min(s.min, y); s.emissive += p[3] + p[4] + p[5]; s.ys.push(y); s.rb.push(p[0] / Math.max(p[2], 1e-4));
     }
     for (const s of Object.values(ids)) { const med = (a) => a.sort((x, y) => x - y)[a.length >> 1]; s.mean = s.sum / s.n; s.median = med(s.ys); s.warm = med(s.rb); delete s.ys; delete s.rb; }
-    return { ids, bad };
+    // 外轮廓连续性：与背景相邻的位置，挨着的是描边还是直接露出本体
+    const id = Array.from({ length: W * H }, (_, p) => Math.round(half(e[p * 4 + 3]) * 16));
+    let bare = 0, inked = 0;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const p = y * W + x; if (id[p]) continue;
+      const near = [id[p - 1], id[p + 1], id[p - W], id[p + W]];
+      if (near.includes(15)) inked++; else if (near.some(Boolean)) bare++;
+    }
+    return { ids, bad, gap: bare / Math.max(1, bare + inked) };
   }, [W, H]);
 }
 
@@ -121,6 +129,17 @@ const suites = {
       check(`LT-03 ${d}m 描边存在且未吞没角色`, r > 0.005 && r < 0.5, `描边/本体=${f3(r)}`);
     }
     clean('极端条件', errors);
+    // 连续性，用产品在这个画幅下的真实缩放 0.7。细线断成虚线时，外轮廓会露出本体；先用关掉下限的旧做法证明这条能查出断线
+    for (const m of ['pixiv-sample', 'seed-san', 'alicia']) {
+      const q = m === 'pixiv-sample' ? { page, errors: [] } : await h.open(`model=${m}`, [W, H]), v = { preset: 'classic', view: ['full', 0], light: { ibl: 1 } };
+      if (m === 'pixiv-sample') {
+        const old = (await stats(q.page, { ...v, u: { pxScale: 0.7, outlineMin: 0 } })).gap;
+        check('LT-03 正对照：没有最小线宽时能查出断线', old > 0.15, `露边=${f3(old)}`);
+      }
+      const gap = (await stats(q.page, { ...v, u: { pxScale: 0.7, outlineMin: 2 } })).gap;
+      check(`LT-03 ${m} 全身外轮廓连续（露边 < 0.15）`, gap < 0.15, `露边=${f3(gap)}`);
+      clean(`${m} 描边`, q.errors.filter((e) => !e.includes('robo_face')));
+    }
   },
   async chart(open) {
     const { page, errors } = await open('mode=lookdev', [640, 384]);

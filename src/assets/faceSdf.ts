@@ -48,6 +48,37 @@ export function bakeFaceSdf(target?: DataTexture): DataTexture {
   return target;
 }
 
+/** 导入图允许的最陡坡度（每像素）。皮肤色阶的过渡宽 0.04，坡度 0.004 即交界线至少 10/512 脸宽 */
+export const MAX_SLOPE = 0.004;
+
+function blur(src: Float32Array, radius: number): Float32Array {
+  let a: Float32Array = src, b: Float32Array = new Float32Array(src.length);
+  for (let pass = 0; pass < 6; pass++) { // 横竖各三次盒式模糊 ≈ 高斯
+    const step = pass % 2 ? SIZE : 1, line = pass % 2 ? 1 : SIZE, at = (l: number, k: number) => a[l * line + Math.min(SIZE - 1, Math.max(0, k)) * step];
+    for (let l = 0; l < SIZE; l++) {
+      let sum = 0;
+      for (let k = -radius; k <= radius; k++) sum += at(l, k);
+      for (let k = 0; k < SIZE; k++) { b[l * line + k * step] = sum / (2 * radius + 1); sum += at(l, k + radius + 1) - at(l, k - radius); }
+    }
+    [a, b] = [b, a === src ? new Float32Array(src.length) : a];
+  }
+  return a;
+}
+
+/**
+ * 手绘图常把几十度的变化挤在几个像素里：主光转过这段角度时，交界线停在原地并变成一条硬缝（最常见于脸中线）。
+ * 只在过陡处换成模糊后的场，平缓处一个值都不改。
+ */
+export function limitSlope(f: Float32Array): Float32Array {
+  const steep = new Float32Array(f.length);
+  for (let j = 1; j < SIZE - 1; j++) for (let i = 1; i < SIZE - 1; i++) {
+    const p = j * SIZE + i, g = Math.hypot(f[p + 1] - f[p - 1], f[p + SIZE] - f[p - SIZE]) / 2;
+    steep[p] = Math.min(1, Math.max(0, g / MAX_SLOPE - 1));
+  }
+  const soft = blur(f, 10), w = blur(steep, 24); // 权重要盖住模糊的全部影响范围，否则接缝处又会变陡
+  return f.map((v, p) => v + (soft[p] - v) * Math.min(1, w[p] * 60));
+}
+
 export interface FaceSdfImport {
   /** 白 = 早入影（部分工具的输出与本项目相反） */
   invert?: boolean;
@@ -80,12 +111,14 @@ export function importFaceSdf(img: { width: number; height: number; data: Uint8C
     if (o.invert) t = 1 - t;
     return Math.min(0.97, Math.max(0.03, half ? t * 0.5 : t)); // 0° 必须全亮、180° 必须全暗
   };
+  const field = (c: number) => limitSlope(Float32Array.from({ length: SIZE * SIZE }, (_, p) => read((p % SIZE + 0.5) / SIZE, 1 - (Math.floor(p / SIZE) + 0.5) / SIZE, c))); // 第 0 行是 v=0（下巴）
+  const front = field(0), rear = gray ? front : field(1);
   for (let j = 0; j < SIZE; j++) for (let i = 0; i < SIZE; i++) {
-    const u = (i + 0.5) / SIZE, v = 1 - (j + 0.5) / SIZE, p = (j * SIZE + i) * 4; // 第 0 行是 v=0（下巴）
-    const f = read(u, v, 0);
+    const u = (i + 0.5) / SIZE, v = 1 - (j + 0.5) / SIZE, q = j * SIZE + i, p = q * 4;
+    const f = front[q];
     // 半程图里值为 1 的点到 90° 仍未入影，之后由程序化场接管
     out[p] = DataUtils.toHalfFloat(half && f > 0.485 ? Math.max(0.52, f) : f);
-    out[p + 1] = DataUtils.toHalfFloat(half ? faceThreshold(-(u * 2 - 1), 1 - 2 * v, true) : gray ? f : read(u, v, 1));
+    out[p + 1] = DataUtils.toHalfFloat(half ? faceThreshold(-(u * 2 - 1), 1 - 2 * v, true) : rear[q]);
     out[p + 3] = DataUtils.toHalfFloat(1);
   }
   target.needsUpdate = true;

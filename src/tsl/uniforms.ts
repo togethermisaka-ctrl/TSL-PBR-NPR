@@ -44,6 +44,7 @@ export const U = {
   // 描边 / 边缘光
   outlineLight: uniform(new Color(1, 1, 1)),
   outlinePx: uniform(1.6),
+  outlineMin: uniform(2), // 没有多重采样时，窄于约 2 px 的斜线会断成虚线
   outlineZ: uniform(0.001),
   rimPx: uniform(2.2),
   rimStrength: uniform(0.55),

@@ -13,7 +13,7 @@ export type N = any;
 const T = TSL as any;
 
 export const {
-  Fn, If, uniform, attribute, texture, property, select, varying,
+  Fn, If, uniform, attribute, texture, property, select, varying, varyingProperty,
   float, int, vec2, vec3, vec4, mat3,
   abs, acos, asin, atan, clamp, cross, dot, exp, floor, fract, fwidth, length, max, min, mix,
   normalize, pow, refract, saturate, sign, smoothstep, sqrt, step, luminance, floatBitsToUint,

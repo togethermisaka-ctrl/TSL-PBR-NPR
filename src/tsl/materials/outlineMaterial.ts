@@ -1,7 +1,7 @@
 import { BackSide, Color, MeshBasicNodeMaterial } from 'three/webgpu';
 import {
-  Fn, If, attribute, cameraProjectionMatrix, clamp, cross, float, length, luminance, max, mix, modelViewMatrix, mrt, normalLocal, normalize,
-  output, saturate, screenSize, screenUV, sqrt, tangentGeometry, tangentLocal, texture, uniform, uv, varying, vec3, vec4, type N,
+  Fn, If, attribute, cameraProjectionMatrix, clamp, cross, float, length, luminance, max, min, mix, modelViewMatrix, mrt, normalLocal, normalize,
+  output, saturate, screenSize, screenUV, sqrt, step, tangentGeometry, tangentLocal, texture, uniform, uv, varying, varyingProperty, vec3, vec4, type N,
 } from '../compat';
 import { skinMask } from '../nodes/skinMask';
 import { characterClipPos } from '../nodes/space';
@@ -10,7 +10,10 @@ import { STYLE } from '../style';
 import { U } from '../uniforms';
 import { seeThrough, type SharedTextures, type SourceMaps } from './characterMaterial';
 
-/** 反向外扩描边。切线空间平滑法线随蒙皮后的 TBN 还原，外扩在裁剪空间按像素进行。 */
+/**
+ * 反向外扩描边。切线空间平滑法线随蒙皮后的 TBN 还原，外扩在裁剪空间按像素进行。
+ * 细线按覆盖率补偿（Persson 2012, Phone-wire AA）：几何不窄于 U.outlineMin，差的部分让墨色向固有色淡出，看起来仍是原来的粗细。
+ */
 export class OutlineMaterial extends MeshBasicNodeMaterial {
   /** 除贴图外决定外观的参数；相同才允许合批 */
   readonly batchKey: string;
@@ -30,15 +33,20 @@ export class OutlineMaterial extends MeshBasicNodeMaterial {
     const smooth = normalize(Tn.mul(enc.x).add(Bn.mul(enc.y)).add(Nn.mul(enc.z)));
     const nView = normalize(modelViewMatrix.mul(vec4(smooth, 0)).xyz);
 
+    const ink01 = varyingProperty('float', 'vInk');
     self.vertexNode = Fn(() => {
       const clip = characterClipPos().toVar();
       const nv = nView.toVar();
       const d = max(clip.w, 0.05).toVar();
       const width = U.outlinePx.mul(U.pxScale).mul(line.width).mul(enc.w)
-        .mul(clamp(sqrt(float(1.8).div(d)), 0.35, 1.4));
+        .mul(clamp(sqrt(float(1.8).div(d)), 0.35, 1.4)).toVar();
+      // 补宽不超过角色身上的 16 mm：远景里角色只有几十像素高，固定 2 px 会盖掉本体
+      const perMeter = screenSize.y.mul(0.5).mul(cameraProjectionMatrix[1].y).div(d);
+      const drawn = max(width, min(U.outlineMin, perMeter.mul(0.016)).mul(step(1e-4, width))).toVar(); // 宽度调到 0 时仍然没有描边
+      ink01.assign(drawn.sub(width).div(max(drawn, 1e-4)).oneMinus()); // 没有补宽时恒为 1，包括宽度 0
       // 朝向相机的法线 xy 很短，直接归一化会抖动，按长度淡出
       const dir = nv.xy.div(max(length(nv.xy), 0.2));
-      const xy = clip.xy.add(dir.mul(width).mul(2).div(screenSize).mul(d));
+      const xy = clip.xy.add(dir.mul(drawn).mul(2).div(screenSize).mul(d));
       // NiloZOffset：只推远深度，xy/w 不变
       const zOff = U.outlineZ.mul(line.push);
       const zv = clip.w.negate().sub(zOff);
@@ -54,7 +62,7 @@ export class OutlineMaterial extends MeshBasicNodeMaterial {
     const skinInk = ink(STYLE.ink.skin), otherInk = ink(STYLE.ink.other);
     const styled = k.skin ? skinInk
       : skinReference ? mix(otherInk, skinInk, skinMask(base, skinReference)) : otherInk;
-    const col = sat.mul(styled).mul(U.outlineLight);
+    const col = mix(base, sat.mul(styled), ink01).mul(U.outlineLight);
     self.colorNode = vec4(col, tex.a.mul(src.opacity ?? 1));
 
     const nVary = varying(nView);

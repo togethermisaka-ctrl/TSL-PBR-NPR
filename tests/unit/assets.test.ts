@@ -2,7 +2,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, DataUtils, SphereGeometry
 import { describe, expect, it } from 'vitest';
 import { classify } from '../../src/assets/classifier';
 import { normalizeEnvironment } from '../../src/assets/environment';
-import { bakeFaceSdf, faceThreshold, importFaceSdf } from '../../src/assets/faceSdf';
+import { bakeFaceSdf, faceThreshold, importFaceSdf, MAX_SLOPE } from '../../src/assets/faceSdf';
 import { solveHeadBasis } from '../../src/assets/headAxis';
 import { computeSmoothNormals } from '../../src/assets/smoothNormal';
 import { writeIrisAttribute } from '../../src/assets/CharacterLoader';
@@ -107,6 +107,13 @@ describe('手绘 Face SDF 导入', () => {
     importFaceSdf(paint(64, () => [0.3, 0.7]), t);
     expect(get(t, 0.5, 0.5, 0)).toBeCloseTo(0.3, 2);
     expect(get(t, 0.5, 0.5, 1)).toBeCloseTo(0.7, 2);
+  });
+  it('过陡的手绘边界会放缓，离开边界的值不变', () => {
+    const t = importFaceSdf(paint(512, (u) => [u < 0.5 ? 0.58 : 0.47]), bakeFaceSdf()), row = Array.from({ length: 510 }, (_, i) => get(t, (i + 1.5) / 512, 0.5));
+    const slope = Math.max(...row.slice(1).map((v, i) => Math.abs(v - row[i])));
+    expect(slope).toBeLessThan(MAX_SLOPE * 1.25);
+    expect(get(t, 0.35, 0.5)).toBeCloseTo(0.58, 2);
+    expect(get(t, 0.65, 0.5)).toBeCloseTo(0.47, 2);
   });
   it('90° 半程图：前向按 0..90° 解释，背向沿用程序化场；0° 恒全亮', () => {
     const t = importFaceSdf(paint(64, () => [0.8]), bakeFaceSdf(), { range: 90 });
