@@ -1,6 +1,11 @@
 # VERIFICATION.md — WebGPU + Three.js TSL 次世代二游 PBR-NPR 验收与验证圣经
 
-> **核心验收哲学**：在静态固定机位、单张白棚光下“看起来像二次元”，是最廉价的视觉幻觉。只有经受住 **动态极端光照、360° 转光、极端推拉距离、白衣强光爆光、跨硬件性能压测与 WebGL2 强制降级** 全部考验，并满足 **可编程像素/数学断言 + 自动化感知视觉回归**，才算真正实现了工业级 **TSL-PBR-NPR**。
+> **核心验收哲学**：在静态固定机位、单张白棚光下“看起来像二次元”，是最廉价的视觉幻觉。只有经受住 **动态极端光照、360° 转光、极端推拉距离、白衣强光爆光、Khronos 物理 PBR 标尺、跨硬件性能压测与 WebGL2 强制降级** 全部考验，并满足 **可编程像素/数学断言 + 自动化感知视觉回归**，才算真正实现了工业级 **TSL-PBR-NPR**。
+
+> [!IMPORTANT]
+> **双层执行门禁架构（适配 Claude Code Web 无 GPU 云端 + Colab GPU 硬件验收）**：
+> * **Tier 1 — 云端无 GPU 必过门禁（`pnpm verify:cpu`，秒级跑通、不卡死）**：TypeScript 类型检查、`gltf-transform validate` + PBR 通道/色彩空间审计、Vitest 全部纯数学/法线/色彩单测、以及低分辨率 SwiftShader 冒烟测试（验 WGSL/TSL 零编译错、零 `uncapturederror`、非全黑/非 NaN）。
+> * **Tier 2 — 硬件 GPU / Colab 验收门禁（下文标注 `[GPU-WIP / Colab Gate]`，`pnpm verify:gpu`）**：吃 GPU 的满分辨率 300 帧 `timestamp-query` 性能预算、全量 5×4 TOD 轨迹 NVIDIA FLIP 视觉回归、白炉测试与 Specular AA 8 帧微移方差压测、4 人同屏显存压测与真机 60fps 验收。云端无 GPU 开发期允许标记为 WIP，接入 Colab GPU（T4/L4）或真机后一键收割。
 
 ```mermaid
 flowchart LR
@@ -153,6 +158,19 @@ flowchart LR
    * 二阶差分（SDF 翻转拐点尖刺）：$\max |\bar{Y}(\phi_{k+1}) - 2\bar{Y}(\phi_k) + \bar{Y}(\phi_{k-1})| < 0.025$；
    * 首尾闭环：$|\bar{Y}(360^\circ) - \bar{Y}(0^\circ)| < 10^{-3}$。
 
+### 4.4 PBR 专项硬断言：白炉测试（White Furnace）+ 4 大 PBR 像素断言 + 零显存泄漏
+
+1. **物理白炉测试（White Furnace Test）`[GPU-WIP / Colab Gate]`**：
+   * 场景仅设纯白均匀 PMREM 环境（`RGB=(1,1,1)`，零直接光、关 Fog/PostProcessing，`NoToneMapping` + `LinearSRGBColorSpace`），渲染 `FloatType` RT 读回 `Metalness=1.0, Albedo=(1,1,1)` 球体（`Roughness ∈ [0.05, 0.2, 0.4, 0.6, 0.8, 1.0]`）；
+   * 硬断言：全粗糙度区间 `|mean(L) - 1.0| < 0.05`（`< 5%` 能量守恒误差）、`max(RGB) <= 1.05`（严禁能量爆炸）、`min(L) >= 0.90`（严禁暗化黑边）、通道色偏 `< 0.01`。
+2. **P1 金属度漫反射隔离断言**：`Metalness = 1.0` 球体在 `DirectDiffuse` & `IndirectDiffuse` Debug View 下，前景像素严格 **`max(RGB) === 0.0`**。
+3. **P2 Specular Occlusion 暗角防漏光断言**：纯黑 `aoMap (R=0)` + 亮白 IBL（无直接光）下，`IndirectSpecular` 前景像素 **`P95 < 0.05`、`max < 0.08`**（对照组 `aoMap=1` 恢复 `> 0.95`）。
+4. **P3 Specular AA 远景抗闪烁断言 `[GPU-WIP / Colab Gate]`**：高频法线贴图金属球远景渲染 8 帧（每帧相机微移 `0.15°`），断言帧间平均亮度差 `mean(Δt) < 0.03`、尖峰 `Δt > 0.25` 像素占比 `< 0.5%`，且相比关闭 Specular AA 时间方差下降 `>= 40%`。
+5. **P4 阴影区直接光高光归零断言**：ShadowMap 完全遮挡 ROI（避开 PCF 边界内缩 ≥ 4px）内，`DirectSpecular` 严格 **`< 1e-4`**，完整渲染与“关直接光 IBL 基线”差值 `< 0.005`。
+6. **glTF 2.0 PBR 扩展与色彩空间 CI 审计（Tier 1 CPU 必过）**：
+   * 运行 `npx gltf-transform validate`（`numErrors === 0`）+ 自定义 `audit-pbr-gltf` 脚本：校验全标准仅 4 张贴图（`baseColor / emissive / sheenColor / specularColor`）为 sRGB、其余全部 Linear；拦截 JPEG 承载 `sheenRoughness / specular` Alpha 通道；拦截未配 `transmission` 的 `volume` 与缺 `TANGENT` 的 `anisotropy`。
+7. **WebGPU 零显存泄漏断言（`assertZeroGpuLeak`）**：连续执行 20 次“加载角色 → 渲染 5 帧 → `disposeCharacterBundle` 销毁”循环后，硬断言 **`Δgeometries === 0` 且 `Δtextures === 0`**。
+
 ---
 
 ## 五、WebGPU 性能度量、硬件预算与 WebGL2 Fallback 验收
@@ -196,21 +214,23 @@ flowchart LR
 * **M0 — 基础设施与色彩基线**
   - [ ] `WebGPURenderer` + `KTX2Loader`（sRGB/Linear 严格区分）+ **GT Tonemap** 跑通，0 Console Error。
   - [ ] Macbeth 24 色卡 Unlit 1:1 还原误差 `≤ ±1/255`（`ΔE2000 < 1.0`），KTX2 相比 PNG 显存降幅 `≥ 65%`。
+  - [ ] `gltf-transform validate` + PBR 扩展与色彩空间审计 0 Error（仅 4 张贴图 sRGB，无 JPEG 丢 Alpha）。
 * **M1 — Stylized PBR 身体服饰底座**
-  - [ ] `StylizedPhysicalLightingModel` 实现 GGX + Sheen + Clearcoat + Stylized Ramp + 暗部保底（纯逆光最低亮度 `≥ 0.08`）。
-  - [ ] 通过 **LT-01**（HDRI 切换）、**LT-05**（灰模 5 材质分辨）、**LT-07**（暗部保底）。
+  - [ ] `StylizedPhysicalLightingModel` 实现 Multi-Scattering GGX + Dual-Lobe Stylized GGX + Specular AA + Frostbite Specular Occlusion + Sheen + Clearcoat + Stylized Ramp + 暗部保底（纯逆光最低亮度 `≥ 0.08`）。
+  - [ ] 通过 **LT-01**（HDRI 切换）、**LT-05**（灰模 5 材质分辨）、**LT-07**（暗部保底）及 **PBR-01~PBR-08** 物理材质验收。
+  - [ ] 通过 PBR 像素断言 **P1**（金属漫反射 `===0`）、**P2**（Specular Occlusion `P95<0.05`）、**P4**（阴影区 DirectSpecular `===0`）；**白炉测试**与 **P3 Specular AA** 标为 `[GPU-WIP / Colab Gate]`。
 * **M2 — 头部强 NPR 闭环与无缝衔接**
   - [ ] 双通道 360° Face SDF + 颈部法线/Ramp 无缝衔接（接缝上下 4px 亮度跳变 `< 8%`）+ 双层 Kajiya-Kay + 眼球视差焦散（30° 偏转可见 `≥ 2px` 内凹位移）。
   - [ ] 通过 **LT-02**（360° 转光，一阶差分 `<0.04`、二阶差分 `<0.025`）。
-* **M3 — 多 Pass 深度、轮廓与阴影协同**
-  - [ ] Hair Depth 刘海投影（`min()` 合并防重黑）+ 眉眼透视 + 平滑法线视空间描边（`0.5m: 1~2.5px`, `12m: 0.5~1.2px`）+ Depth Rim（`2~4px` 等宽）。
+* **M3 — 多 Pass 深度、轮廓、阴影与舞台协同**
+  - [ ] Per-Character 紧贴阴影（Texel Snapping）+ Vogel Disk 滤波 + `receivedShadowNode` 旁路染色（零双重叠黑）+ 脚底胶囊接触阴影；Hair Depth 刘海投影 + 眉眼透视 + 平滑法线描边 + Depth Rim。
   - [ ] 通过 **LT-03**（极端推拉）、**LT-06**（头部多 Pass 协同）；多 Pass 单角 DrawCall 增量 `≤ +12`。
-* **M4 — 色彩科学、MRT Selective Bloom 与 Debug 工具链**
+* **M4 — 色彩科学、MRT Selective Bloom、Debug 工具链与动态演出**
   - [ ] MRT Selective Bloom 实现白衣/脸部泄露率严格 **`0.00%`**；12 项 Debug View 秒切（`<50ms`）；Tweakpane 预设 JSON 导出重载零像素差。
-  - [ ] 通过 **LT-04**（白衣极限爆光）、**LT-08**（Debug View 零作弊审计）。
+  - [ ] 通过 **LT-04**（白衣极限爆光）、**LT-08**（Debug View 零作弊审计）；连续 20 次换角 **`assertZeroGpuLeak`（`Δgeo=0, Δtex=0`）** 通过。
 * **M5 — 跨平台性能与自动化视觉回归 CI**
-  - [ ] 桌面/移动 FPS、GPU 耗时、显存、编译卡顿全部落在第五节预算内；连续切 10 角色无 VRAM 泄漏。
-  - [ ] 强制 `?forceWebGL=1` 降级无报错；Playwright + NVIDIA FLIP 覆盖 LT-01~LT-08 全绿。
+  - [ ] **Tier 1（云端无 GPU 必过）**：TS + glTF 审计 + Vitest 全绿 + 低分 SwiftShader 编译与非 NaN 冒烟全绿 + 强制 `?forceWebGL=1` 降级无报错。
+  - [ ] **Tier 2 `[GPU-WIP / Colab Gate]`**：桌面/移动真机或 Colab GPU 跑通 300 帧 `timestamp-query` 预算（桌面 ≤8/12ms、移动 ≤11/20ms）、全量 NVIDIA FLIP（LT-01~08 + PBR-01~08）与白炉/Specular AA 压测全绿。
 
 ### 6.2 PR 合并一票否决清单（Merge Blockers）
 任意 PR 命中以下 **6 条红线之一** 直接阻断合并：

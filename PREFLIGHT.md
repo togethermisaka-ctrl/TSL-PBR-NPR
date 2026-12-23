@@ -192,4 +192,37 @@ $$s = \text{mix}\left(1.0,\ \frac{w_c}{\max(-O_{v.z}, 0.1)},\ \alpha \cdot m_{\t
 | **R3** | **外部模型无 Face SDF / SmoothNormal** | 加载期自动 `computeSmoothNormals()`（含半球聚类防归零） | 缺失 SDF 贴图时自动切 `NPR_Face_SphericalProxy` 解析椭球法线 |
 | **R4** | **透明物体与 MRT 混合冲突** | 5-Pass 架构将 Opaque MRT 与 Transparent Forward 物理分离 | 丝袜走不透明、薄纱走双 Pass + Fresnel Rim + Dark Rim |
 | **R5** | **WebGL2 Fallback 深度 NDC 差异** | 深度还原统一走 `compat.ts` 内 `perspectiveDepthToViewZ`，禁止手写 `z*2-1` | WebGL2 自动关 ScenePass MSAA；若深度异常则 Depth Rim 降级为 Fresnel Rim |
-| **R6** | **Linux CI 无 GPU 跑 WebGPU 失败** | `xvfb-run` + SwiftShader Vulkan 参数 + `onSubmittedWorkDone` 屏障 | 检测无 `navigator.gpu` adapter 时自动跑 `?forceWebGL=1` 基线并明确标注 |
+| **R6** | **Linux CI / Claude Code Web 无 GPU 环境** | 验证拆分为 Tier 1（CPU/无 GPU 必过：`verify:cpu`）与 Tier 2（硬件 GPU / Colab 门禁 `[GPU-WIP]`：`verify:gpu`） | 云端无 GPU 自动跑 TS + glTF 审计 + Vitest 数学单测 + 低分 SwiftShader 编译冒烟；重型帧率/FLIP 压测留待 Colab GPU 一键收割 |
+
+---
+
+## 七、WebGPU 内存治理、全链路 Worker 化与极端性能压榨规范
+
+### 7.1 7 大 WebGPU GPU 资源泄漏黑洞强制清理协议（防 iOS Safari Jetsam OOM 闪退）
+在 WebGPU 中 JS GC 仅回收壳对象，底层 `GPUBuffer` / `GPUTexture` / `ImageBitmap` 驻留原生内存。销毁角色（`disposeCharacterBundle`）必须按以下顺序闭环释放：
+1. **先断链再销毁**：先执行 `root.parent?.remove(root)` 切断 `WebGPURenderer` 内部 `RenderObject` 强引用；
+2. **`Skeleton` & `boneTexture`**：显式调用 `skeleton.boneTexture?.dispose()` 与 `skeleton.dispose()`；
+3. **TSL `NodeMaterial` 隐藏纹理**：除遍历 `Object.keys(mat)` 外，必须递归扫描 `colorNode / normalNode / emissiveNode` 等 TSL Node 树收集 `node.value?.isTexture`（或创建即登记进 `AssetScope` 台账）；
+4. **`ImageBitmap` 立即关闭**：对每个释放的纹理强检 `if (tex.image instanceof ImageBitmap) tex.image.close()`；
+5. **描边克隆体去重**：用 `Set` 收集主网格与描边克隆体的 `geometry / material / texture`，跳过全局共享哑贴图/Ramp LUT；
+6. **`PMREMGenerator` 及其 CubeUV RT**：依次 `pmremTarget.texture.dispose()` → `pmremTarget.dispose()` → `pmremGenerator.dispose()`；
+7. **独立 MRT `RenderTarget` & `ComputeNode`**：遍历 `rt.textures?.forEach(t => t.dispose())`、`rt.depthTexture?.dispose()`、`rt.dispose()` 及 `computeNode.dispose()`。
+
+### 7.2 零主线程冻结加载管线（全 Worker 化）
+* **`KTX2Loader` 全局单例**：严禁每加载一次 `new KTX2Loader()`；桌面 `workerLimit <= 4`，**移动端强制 `<= 2`** 防 WASM 堆叠 OOM。
+* **`MeshoptDecoder` 后台解压**：初始化时显式调用 `MeshoptDecoder.useWorkers(2)` 并 `await MeshoptDecoder.ready`。
+* **`computeSmoothNormals()` Worker 化**：将空间哈希平滑法线计算移入独立 Web Worker，输出 `Float32Array` 通过 **Transferable 零拷贝**回传主线程；贴图异步上传 `await renderer.initTextureAsync(tex)` 按 **4ms 帧预算**切片让出主线程。
+
+### 7.3 DrawCall 压榨、DRS 动态分辨率与 PSO 零卡顿预热
+* **合批**：多材质角色按 `ORM.A` `MaterialID`（UV Padding ≥ 16px）或独立 `NearestFilter` ID 贴图合批；静态舞台物件入 `BatchedMesh` / `InstancedMesh`。
+* **动态分辨率缩放（DRS）**：**严禁每帧调 `renderer.setSize()` 或 `setPixelRatio()`**！通过 `PassNode.setResolutionScale(scale)` 闭环控帧——连续 15 帧 GPU P95 > `13.5ms` 时按 `×0.85` 阶梯降档（最低 `0.5`），连续 60 帧 < `9.5ms` 时滞回升档，切换后冷却 90 帧防抖动。
+* **PSO 零卡顿预热**：固定 TSL 拓扑（缺贴图绑全局 1×1 哑贴图，禁止运行期改节点图）；加载期调用 `await renderer.compileAsync(mesh, camera, mainScene)`（**必须传第 3 参数 `mainScene`**，否则切入主场景仍会二次重编！）。
+
+---
+
+## 八、glTF 2.0 + 8 大 PBR 扩展色彩空间与通道防丢铁律
+
+> **一句话铁律**：全 glTF 2.0 Core + 8 大 PBR 扩展中，**仅有 4 张贴图是 sRGB**（`baseColorTexture`、`emissiveTexture`、`sheenColorTexture`、`specularColorTexture`）；**其余所有贴图全部严格 Linear（`THREE.NoColorSpace`）**。
+
+* **高危静默丢通道拦截**：`sheenRoughnessTexture`（使用 **A 通道**）与 `specularTexture`（使用 **A 通道**）**严禁导出为 JPEG 或无 Alpha 的 RGB PNG**；`KHR_materials_volume` 必须与 `transmission > 0` 配套；禁止同一张贴图同时绑定 sRGB 与 Linear 槽位。
+* **FP16 粗糙度硬红线**：所有 PBR 材质在着色器内硬钳制 `roughness >= 0.045`（**移动端 / FP16 WebGPU `>= 0.089`**），杜绝 GGX 分母 $r^4$ 下溢产生火点噪点。

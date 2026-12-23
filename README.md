@@ -430,6 +430,61 @@ export function createAnimeRenderPipeline(renderer, scene, camera) {
 
 ---
 
+## 五（续）、PBR 微表面底座与 4 大隐藏深水模块（全量补完）
+
+### 模块 A：Multi-Scattering GGX + Specular AA + 5 大高阶 glTF PBR 扩展
+
+1. **Multi-Scattering GGX 能量补偿（Fdez-Agüera 2019）**：
+   * Three.js r186 `PhysicalLightingModel` 内部通过 Split-Sum 拟合 `DFGApprox` 自动计算多重散射补偿 $F_{ms}E_{ms}$，保证高粗糙度金属不发黑发脏。
+   * **覆写铁律**：继承 `PhysicalLightingModel` 时必须向 `super(...)` 透传全部 8 个布尔开关（`clearcoat, sheen, iridescence, anisotropy, transmission, dispersion, retroreflection, diffuseRoughness`），严禁跳过 `super.start()` / `super.finish()`；覆写 `direct()` 仅改 `directDiffuse`，**绝不把 NPR Ramp 乘到 `directSpecular` 或破坏 `indirectSpecular` 多重散射**。
+2. **100% 能量守恒的 Dual-Lobe Stylized GGX（金属/漆皮二次元高光核）**：
+   $$D_{\text{stylized}}(\alpha) = (1 - w)\cdot D_{\text{GGX}}(\alpha) + w\cdot D_{\text{GGX}}(\alpha\cdot\gamma), \quad w \in [0.15, 0.30],\ \gamma \in [0.35, 0.55]$$
+   两个子波瓣各自归一化，凸组合天然 100% 能量守恒，同时永远只调制 $D$，不改 $F_{\text{Schlick}}$ 与 $V_{\text{Smith}}$。
+3. **Geometric Specular AA（Kaplanyan & Hill 2016，根治远景金属扣/拉链闪烁）**：
+   Three.js 内置 `getGeometryRoughness` 仅看几何法线，看不到 Normal Map 高频细节。必须在 $\alpha^2$ 域对法线贴图扰动后的 `normalWorld` 求屏幕导数方差（**WGSL 铁律：`dFdx/dFdy` 必须在一致性控制流中调用，严禁放进像素条件分支**）：
+   $$\sigma^2 = \sigma_s\big(\|\partial_x \mathbf{N}_w\|^2 + \|\partial_y \mathbf{N}_w\|^2\big), \quad r_{\text{aa}} = \big(\text{saturate}(r^4 + \min(2\sigma^2, \tau))\big)^{1/4}$$
+   黄金参数：$\sigma_s \in [0.15, 0.25]$，$\tau \in [0.18, 0.25]$。
+4. **5 大高阶 glTF 2.0 PBR 扩展与 r186 TSL 节点**：
+   * **Clearcoat**（漆皮/陶瓷）：`clearcoatNode` / `clearcoatRoughnessNode` / `clearcoatNormalNode`（必须 View Space，经 `normalMap()` 转换）。
+   * **Charlie Sheen**（丝绒/黑丝）：`D_Charlie` + `V_Neubelt`（`sheenNode` / `sheenRoughnessNode`，黑丝推荐 `0.35~0.55`）。
+   * **Anisotropy**（拉丝金属/缎面）：`anisotropyNode`（网格必须含 MikkTSpace `TANGENT`）。
+   * **Iridescence**（珠光丝绸/镭射机能服/蝴蝶翅膀）：`iridescenceNode` / `iridescenceThicknessNode`（**避坑：厚度单位是纳米 `nm`（150~750），绝不是 `0~1`！**）。
+   * **Transmission + Volume Attenuation**（宝石/水晶）：Beer-Lambert 指数吸收 $\mathbf{T}(d)=\mathbf{C}_{\text{atten}}^{d/d_{\text{atten}}}$（`thickness > 0` 才生效，且仅限小面积核心宝石，严禁用于大面积纱裙）。
+
+### 模块 B：EV 归一化物理光照 + Frostbite Specular Occlusion + PBR 防炸红线
+
+1. **WebGPU FP16 防溢出标尺**：真实 `100,000 lux` 太阳光在 WebGPU `rgba16float`（上限 `65504`）下会溢出 `Inf/NaN`。采用 **EV 归一化物理标尺**：主光 `DirectionalLight` `2.5~3.5`（默认 $\pi \approx 3.14$），全局 `scene.environmentIntensity = 0.45~0.75`，主辅光比 **`4:1 ~ 8:1`**，`toneMappingExposure = 1.0`。
+2. **Frostbite Specular Occlusion（Lagarde & de Rousiers 2014，消灭衣领/腋下暗角环境光漏光）**：
+   $$\text{SO}(N\cdot V, \text{AO}, r) = \text{saturate}\!\left(\max(N\cdot V + \text{AO}, 10^{-4})^{\exp_2(-16r - 1)} - 1 + \text{AO}\right)$$
+   在自定义 `LightingModel.indirect()` 中乘入 `reflectedLight.indirectSpecular`（金属/漆皮强度 `1.0`，皮肤 `0.5~0.8`）。
+3. **PBR 材质硬红线**：
+   * **合法 Albedo**：绝缘体 Linear `0.04 ~ 0.85`（sRGB `50~238`，禁纯黑 `0`/纯白 `1`）；金属 $F_0$ Linear `0.50 ~ 0.98`（sRGB `180~252`）；
+   * **Metalness 二值化**：严格 `0.0` 或 `1.0`，严禁大面积 `0.2~0.8` 脏灰半金属；
+   * **Roughness 硬下限**：FP32 `>= 0.045`，**移动端 / FP16 WebGPU `>= 0.089`**（防 $r^4$ 下溢归零出火点）；
+   * **`envMapIntensity` 分层压制**：皮肤 `0.05~0.15`、哑光布料 `0.15~0.30`、头发 `0.20~0.35`、皮革/丝绸 `0.35~0.55`、漆皮 `0.65~0.90`、金属 `0.80~1.20`。
+
+### 模块 C：角色阴影与接触阴影全解（消灭痤疮、狗牙、双重叠黑与脚底悬浮）
+
+1. **Hybrid Shadow Pipeline**：环境用 `CSMShadowNode`；主角配独立 **Per-Character `DirectionalLight`**（固定半径包围球 $R \approx 1.3\text{m}$ + 2048² = **`1.17 mm/texel`**），每帧在光源视图空间做 **Texel Snapping**（`Math.floor(posLS / texelSize) * texelSize`）彻底消灭走动/转身阴影游泳。
+2. **二次元锐化软阴影**：挂载自定义 `light.shadow.filterNode`（8-Tap Vogel Disk + IGN 旋转 + `smoothstep(0.25, 0.75)` 收紧半影）；推荐 `bias = -0.0001`、`normalBias = 0.006~0.010`；薄片裙摆/发片 `shadowSide = FrontSide`。
+3. **脸部零痤疮与阴影染色（根绝死黑与双重叠黑）**：
+   * 脸部材质 `faceMaterial.receivedShadowNode = Fn(() => float(1.0))` 屏蔽常规自阴影（仅接收 Hair Depth 刘海投影）；
+   * 身体材质在 `receivedShadowNode` 中捕获 `shadow` 进局部变量 `capturedShadow` 并返回 `float(1.0)` 阻止引擎将 `lightColor` 乘黑，再在 `StylizedPhysicalLightingModel.direct()` 中用 **`atten = min(geomLight, capturedShadow)`** 合流后一次性查 Ramp（同时将 `capturedShadow` 乘到 `directSpecular` 确保阴影区直接光高光归零）。
+4. **脚底胶囊接触阴影**：每帧传左右脚跟/鞋尖世界坐标进 `footContactShadowNode`（2D 胶囊距离 + 离地高度衰减 $1/(1+5h)$），零额外 Pass 彻底消灭高跟鞋悬浮感（Peter-Panning）。
+
+### 模块 D：舞台融合、动态天气（雨天湿身）与通用二游演出
+
+1. **TSL 实时镜面舞台与雨后水洼**：原生 `reflector({ resolutionScale: 0.5, bounces: false, generateMipmaps: true, depth: true })` + 单 Pass `hashBlur` + 世界空间 FBM 水洼掩码 + 涟漪 UV 扰动 + 舞台径向渐隐。
+2. **带角色保护的高度雾**：沿视线解析积分指数高度雾，通过 Per-Material `material.fogNode` 为角色施加雾浓度上限（身体上限 `0.35`，**脸部/眼睛上限 `0.18`**），远景绝不变成灰鬼。
+3. **单参数 `uWetness (0..1)` 雨天湿身联动（对标《终末地》/《鸣潮》）**：多孔压暗 + 饱和度补偿 + 压缩粗糙度 + Clearcoat 水膜抬升 + **流动雨滴/顶面涟漪法线仅写入 `clearcoatNormalNode`**（绝不破坏底层 NPR 明暗交界线！脸部 `porosity <= 0.08`）。
+4. **角色专属布光与 8-ALU 地面 Bounce Light**：`material.lightsNode = lights([charKey, charFill, charRim])` 隔离环境灯；6~8 ALU 解析计算朝下法线包裹 + 离地双层指数衰减，将霓虹/草地/雪地反光自然托上小腿与下巴。
+5. **4 大通用演出原语与高质量导出**：
+   * **受击闪白 & 霸体菲涅尔**、**3D 噪声边缘发光溶解**（直写 MRT `emissive`）、**双层视差星空 + FlowMap 披风**（`TBNViewMatrix.transpose()`，FlowMap 必须 `NoColorSpace`）、**独立 `CharacterClock`**（驱动动画/SpringBone/TSL `uCharTime` 实现同步顿帧 Hitstop 与刀光拖尾）；
+   * **防头发漏焦景深**：TSL `dof(sceneColor, guardedViewZ, ...)` 引入眉心焦点 $\pm 0.35\text{m}$ 零模糊死区保护整颗头，边缘色差中心 32% 半径权重严格为 `0` 护脸；
+   * **无黑边 4K 透明立绘 PNG & 60fps MP4**：透明导出采用 Straight-Alpha 反预乘 + 辉光等效 Alpha 重建消灭黑边；Turntable 视频用固定步长 + WebCodecs `VideoEncoder` + `mediabunny`（强制 `frame.close()` + 物理预热 30~60 步）。
+
+---
+
 ## 六、无资深美术团队专用：15 项“防炸黄金参数速查表”与调优铁律
 
 ### 6.1 15 项核心参数安全默认区间
