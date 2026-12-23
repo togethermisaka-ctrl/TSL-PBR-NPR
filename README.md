@@ -15,14 +15,14 @@
 > [!WARNING]
 > **铁律（已写入 `CLAUDE.md` 与 `BENCHMARK.md`）**：**下界（MToon）不再作为优化目标**，仅保留为 CI 防倒退底线。本项目 100% 的视觉 QA 与迭代精力只对标**上界——Blender 社区次世代二游 PBR-NPR 渲染与商业二游实机画质**。以下对比图常驻首页，**时刻警醒当前渲染与行业天花板的真实差距**。
 
-### 1. 同模型硬碰硬：100% 官方原版角色（终末地 · 陈千语 / 原神 · 芙宁娜 / 鸣潮 · 守岸人）
+### 1. 同模型硬碰硬（通过视觉 QA 准入）：明日方舟：终末地 · 陈千语（`Chen.blend` 社区原片 vs TSL-PBR-NPR）
 
-![Blender 社区工程 vs TSL-PBR-NPR WebGPU — 终末地陈千语 & 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
+![Blender 社区原片 Chen.blend vs TSL-PBR-NPR WebGPU — 明日方舟终末地陈千语](./docs/images/anime_blender_vs_tsl.png)
 
-> *说明：100% 官方原版角色网格与贴图（彻底杜绝任何二创缝合怪；原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库）：*
-> - ***明日方舟：终末地 · 陈千语***：Blender 侧直接打开社区完整渲染工程 **`Endfield-Toon-Addon / Chen.blend`**（50 MB，32 套材质 + 54 张打包贴图 + 完整终末地 PBR-NPR 管线）**零修改原片直出**，对照同模型 TSL-PBR-NPR——差距触目惊心（TSL-PBR-NPR 整体发灰发暗、面部偏平缺乏清透感、机能皮套与金属件完全失去高光与材质层次）。
-> - ***原神 · 芙宁娜***（`zeroruka/GI-Assets` 官方枫丹原版）& ***鸣潮 · 守岸人***（官方 UE4 解包）：Blender 侧直接挂载开源社区着色器 [**`lvoxx/LSCherry`**](https://github.com/lvoxx/LSCherry)（GPL-3.0，`LS Cherry.blend` 原生节点组）。
-> - *更多已验证的官方二游完整 `.blend` 工程总库（含绝区零 The Crabnuts 免费星见雅/安比/猫又、鸣潮 budiasa 免费长离/珂莱塔/菲比/守岸人、原神/崩铁全角色官方资产与一键管线）见 [**docs/OFFICIAL_ANIME_BLENDER_CATALOG.md**](./docs/OFFICIAL_ANIME_BLENDER_CATALOG.md)。*
+> *说明：严格执行**模型与上界图双门禁视觉 QA**（对照官方实机图核验：100% 官方原版角色 + 正常二游 PBR-NPR 画质，未通过者一律撤下不凑数）：*
+> - **✅ 已通过视觉 QA**：***明日方舟：终末地 · 陈千语*** —— Blender 侧直接打开社区完整渲染工程 **`Endfield-Toon-Addon / Chen.blend`**（50 MB，32 材质 + 54 打包贴图 + 完整终末地 PBR-NPR 管线）**零修改原片直出**，对照同模型 TSL-PBR-NPR。差距触目惊心：TSL-PBR-NPR 整体发灰发暗、面部偏平缺清透感、机能皮套与金属件材质层次全丢。
+> - **⏸️ 待原生兼容环境重渲（已按视觉 QA 规则撤下失真图）**：原神 · 芙宁娜（`zeroruka/GI-Assets` 官方原版）与鸣潮 · 守岸人（官方 UE4 解包）在本地 Blender 5.3 套用通用 `LSCherry` 时出现人脸发灰、腿部塑料反光，**不符合正常原神/鸣潮 NPR 观感，已撤下**；待切至 **Colab Blender 4.2.3 LTS / Goo Engine** 跑通各自原生专用着色器（`HoYoverse - Genshin Impact v3.4.blend` / `Gathering Wives.blend`）并对照官方图验收通过后再挂入首页。
+> - *更多已验证的官方二游完整 `.blend` 工程总库（含绝区零 The Crabnuts 免费星见雅/安比/猫又、鸣潮 budiasa 免费长离/珂莱塔/菲比/守岸人等）见 [**docs/OFFICIAL_ANIME_BLENDER_CATALOG.md**](./docs/OFFICIAL_ANIME_BLENDER_CATALOG.md)。*
 
 ### 2. 社区二游着色器上界（EEVEE / Cycles ToonRay）vs 当前 TSL-PBR-NPR Golden
 
