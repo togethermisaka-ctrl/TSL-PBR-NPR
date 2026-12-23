@@ -62,22 +62,43 @@ flowchart LR
   3. **0.5m → 15m 相机拉推**（停驻 `0.5m / 1.8m / 5.0m / 15.0m` 验描边与 Depth Rim）；
   4. **大 FOV（65°）屏幕边缘离轴测试**（角色置于 `NDC.x = ±0.55`，验 View-Space 偏移不畸变）。
 
-### 2.3 零成本公开免费标准测试资产清单
+### 2.3 零成本公开免费标准测试资产清单（100% 合规权威源）
 
 * **官方标准 VRM 角色**：
-  * Seed-san (VRM 1.0): `https://github.com/vrm-c/vrm-specification/blob/master/samples/Seed-san/vrm/Seed-san.vrm`
-  * Alicia Solid (VRM 0.x): `https://github.com/vrm-c/UniVRM/blob/master/Tests/Models/Alicia_vrm-0.51/AliciaSolid_vrm-0.51.vrm`
-* **Face SDF 贴图与烘焙工具**：
-  * 开源 SDF 样本：`https://github.com/ZaneAtega/Three-js-Anime-Shader`（含 `T_FemaleMFace_SDF.png`）
-  * 开源 SDF 序列帧烘焙器：`https://github.com/akasaki1211/sdf_shadow_threshold_map`
-* **Khronos 官方 glTF 2.0 材质校准球** (`https://github.com/KhronosGroup/glTF-Sample-Assets`):
-  * `Models/USDShaderBallForGltf/`、`Models/MetalRoughSpheres/`、`Models/CompareClearcoat/`、`Models/CompareSheen/`、`Models/AnisotropyStrengthTest/`
+  * Seed-san (VRM 1.0, **CC0**，公开仓库默认主力): `https://github.com/vrm-c/vrm-specification/blob/master/samples/Seed-san/vrm/Seed-san.vrm`
+  * Alicia Solid (VRM 0.x, niconico 免费测试许可，仅作本地 `-Z` 轴向兼容测试): `https://github.com/vrm-c/UniVRM/blob/master/Tests/Models/Alicia_vrm-0.51/AliciaSolid_vrm-0.51.vrm`
+* **Face SDF 贴图与烘焙工具（零版权风险）**：
+  * 开源 SDF 序列帧烘焙器（基于 CC0 角色如 Seed-san 自烘焙）：`https://github.com/akasaki1211/sdf_shadow_threshold_map`、`https://github.com/yeczrtu/QuickSDFBlender`
+  * *(严禁直接分发任何商业游戏解包 SDF 或角色模型进公开仓库)*
+* **Khronos 官方 glTF 2.0 PBR 材质校准资产** (`https://github.com/KhronosGroup/glTF-Sample-Assets`, CC0 / CC-BY 4.0):
+  * `Models/USDShaderBallForGltf/`（5 联材质校准球几何体）
+  * `Models/MetalRoughSpheres/`（Metallic-Roughness 能量守恒与梯度验收）
+  * `Models/NormalTangentMirrorTest/`（Normal Map 切线空间 + 镜像 UV 手性 `tangent.w` 验收）
+  * `Models/CompareClearcoat/`（漆皮/双层清漆能量衰减验收）
+  * `Models/CompareSheen/`（丝绒/织物/黑丝 Charlie Sheen 验收）
+  * `Models/AnisotropyStrengthTest/`（拉丝金属/缎面丝绸各向异性验收）
+  * `Models/TransmissionTest/` & `Models/DragonAttenuation/`（透明宝石/水晶 IOR 与厚度吸收验收）
 * **Poly Haven CC0 多时段 HDRI（精准对应 5 套 TOD）**：
   * TOD-01: `https://polyhaven.com/a/sunflowers_puresky`
   * TOD-02: `https://polyhaven.com/a/studio_small_09`
   * TOD-03: `https://polyhaven.com/a/kiara_1_dawn`
   * TOD-04: `https://polyhaven.com/a/kloppenheim_06_puresky`
   * TOD-05: `https://polyhaven.com/a/neon_photostudio` / `https://polyhaven.com/a/shanghai_bund`
+
+### 2.4 PBR 底座专项验收矩阵（PBR-01 ~ PBR-08，对标 Khronos glTF 2.0 标尺）
+
+> **核心原则**：PBR-NPR 的高级感有一半来自 PBR 底座的物理严谨性。若底座能量不守恒、金属漏漫反射、镜像法线反转或清漆叠加过曝，套再好的 NPR Ramp 也会显得像“廉价塑料”。以下 8 项 PBR 专项验收与 NPR 验收同等权重：
+
+| 编号 | PBR 验收维度 | 标准测试资产 | ✅ PASS 物理与视觉标准 | ❌ FAIL 典型翻车 |
+| :-: | :--- | :--- | :--- | :--- |
+| **PBR-01** | **Metallic-Roughness 能量守恒与 IBL 梯度** | `MetalRoughSpheres` | `Metalness=1.0` 纯金属**严禁残留任何 NPR Diffuse**（`diffuse *= 1 - metalness`）；`Roughness 0→1` 时 GGX 直接光与 PMREM IBL 模糊度平滑连续，无低粗糙度过曝炸点。 | 纯金属暗部发灰（漏漫反射）；IBL 模糊度呈阶梯断层（Mipmap 采样错）；粗糙度 `0.0` 出现 NaN/白点。 |
+| **PBR-02** | **Normal Map 切线空间与镜像 UV 手性** | `NormalTangentMirrorTest` | 法线绿通道（OpenGL `+Y`）无翻转；左右对称镜像 UV（`tangent.w = -1`）接缝处高光与 Stylized Ramp 阴影方向完全一致，无明暗反转黑线。 | 镜像一侧凹凸完全相反（漏乘 `tangent.w`）；UV 接缝处出现明显黑线或高光断层。 |
+| **PBR-03** | **AO（Ambient Occlusion）作用域隔离** | `USDShaderBall` + ORM 贴图 | `ORM.R`（AO）严格作用于**间接光（IBL Diffuse/Specular）**及可控 NPR 常暗；**严禁粗暴直乘直接光 Specular**，强光直射金属凹槽时仍保留锐利高光。 | AO 直接乘在最终像素上，导致强光下金属铆钉/衣褶直接光高光全灭，发脏发死。 |
+| **PBR-04** | **Clearcoat 双层能量衰减与独立法线** | `CompareClearcoat` | 漆皮/陶瓷清漆层（`clearcoat=1, rough=0.08`）呈现独立锐利反射，底层漫反射/GGX 按菲涅尔正确衰减不超能；支持底层皮革纹与表层光滑漆面双法线分离。 | 清漆高光与底层高光简单相加导致过曝死白；表层漆面错误继承底层粗糙皮革法线。 |
+| **PBR-05** | **Charlie Sheen 微绒与暗部防灰** | `CompareSheen` + 黑丝球 | 掠射角（`N·V→0`）呈现细腻丝绒/尼龙泛光且能量守恒；在 TOD-04/05 暗光下 Sheen 受主光与 IBL 调制，**绝不在黑暗处自发光发灰**。 | 暗光/逆光下布料与黑丝边缘泛出诡异死白塑料雾（Sheen 未乘光照衰减）。 |
+| **PBR-06** | **Anisotropy 拉丝金属与缎面高光** | `AnisotropyStrengthTest` | 金属扣/刀剑/丝绸高光沿切线与旋转贴图方向平滑拉伸，旋转视角时高光形态符合物理各向异性分布，与头发 Kajiya-Kay 形成清晰质感区隔。 | 各向异性旋转贴图失效或方向错乱，高光退化为普通各向同性圆斑。 |
+| **PBR-07** | **Transmission / IOR 透明宝石与水晶** | `TransmissionTest` / `DragonAttenuation` | 宝石/水晶折射率（IOR）、粗糙模糊透射与厚度吸收色（Attenuation）正确；与 Opaque MRT 管线共存时无黑边、不污染法线缓冲。 | 宝石发黑/全白死透，或写入 MRT 导致背后角色 Depth Rim 穿帮。 |
+| **PBR-08** | **Stylized GGX 与阴影耦合守恒** | 5 联球 + 角色金属件 | `directDiffuse`（NPR Ramp）与 `directSpecular`（Stylized GGX）加和能量受控；进入 ShadowMap 阴影区时**直接光高光正确衰减归零**，仅保留柔和 IBL 环境反射。 | 角色处于阴影中时衣服金属仍闪耀刺眼直接光高光（漏乘 `shadowAttenuation`）。 |
 
 ---
 
