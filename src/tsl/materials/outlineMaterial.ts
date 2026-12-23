@@ -17,11 +17,15 @@ export const wantsOutline = (k: MatKind) => !['iris', 'eye', 'eyeHighlight', 'br
 
 /** 反向外扩描边。切线空间平滑法线随蒙皮后的 TBN 还原，外扩在裁剪空间按像素进行。 */
 export class OutlineMaterial extends MeshBasicNodeMaterial {
+  /** 除贴图外决定外观的参数；相同才允许合批 */
+  readonly batchKey: string;
+
   constructor(kind: MatKind, src: SourceMaps, shared: SharedTextures, skinReference?: Color) {
     super();
     const self = this as any;
     this.name = `${src.name}:outline`;
     this.side = BackSide;
+    this.batchKey = [WEIGHT[kind] ?? 1, ['face', 'hair', 'skin'].includes(kind) ? kind : 'other', skinReference?.getHexString()].join();
     this.alphaTest = src.alphaTest ?? 0;
 
     const enc = attribute(SMOOTH_NORMAL, 'vec4');

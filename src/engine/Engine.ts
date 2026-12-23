@@ -10,10 +10,11 @@ import { headToWorld } from '../assets/headAxis';
 import { createCalibrationRig } from '../lookdev/calibration';
 import { PRESETS, dirFromAzEl, kelvinToColor, type TodPreset } from '../lookdev/presets';
 import { Life } from '../presentation/Life';
+import { sceneTextures, textureBytes } from './textureMemory';
 import type { SharedTextures } from '../tsl/materials/characterMaterial';
 import { createStrandNoise } from '../tsl/nodes/hairKajiyaKay';
 import { bakeRamp, rampParams } from '../tsl/nodes/toonRamp';
-import { AnimePipeline } from '../tsl/pipeline/AnimePipeline';
+import { AnimePipeline, LAYER } from '../tsl/pipeline/AnimePipeline';
 import { U } from '../tsl/uniforms';
 
 CameraControls.install({ THREE });
@@ -21,7 +22,7 @@ CameraControls.install({ THREE });
 /** 自带手绘 Face SDF 的角色；其余用程序化阈值场 */
 const FACE_SDF: Record<string, string> = { VRM1_Constraint_Twist_Sample: '/sdf/pixiv-sample.png', 'Seed-san': '/sdf/seed-san.png' };
 
-export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean }
+export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean; perf: boolean }
 
 export class Engine {
   readonly renderer: THREE.WebGPURenderer;
@@ -44,7 +45,7 @@ export class Engine {
   private forward = new THREE.Vector3(0, 0, 1);
 
   constructor(readonly canvas: HTMLCanvasElement, readonly opt: EngineOptions) {
-    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: opt.forceWebGL });
+    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: opt.forceWebGL, trackTimestamp: opt.perf });
     this.renderer.shadowMap.enabled = true;
     this.renderer.setPixelRatio(opt.ci ? 1 : Math.min(devicePixelRatio, 2));
     this.pipeline = new AnimePipeline(this.renderer, this.scene, this.camera);
@@ -60,6 +61,9 @@ export class Engine {
     key.shadow.radius = 4;
     key.shadow.normalBias = 0.02;
     Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 12 });
+    // 显式指定，否则会沿用当前 Pass 的 layer；SHADOW 层放合批后的投影体
+    key.shadow.camera.layers.set(LAYER.OPAQUE);
+    key.shadow.camera.layers.enable(LAYER.SHADOW);
     key.target.position.set(0, 0.85, 0);
     this.scene.add(key, key.target);
     for (const f of this.fills) { f.userData.role = 'fill'; this.scene.add(f, f.target); }
@@ -225,6 +229,11 @@ export class Engine {
       (p.mesh.material as THREE.Material).colorWrite = mode !== 3;
       (p.mesh.material as THREE.Material).depthWrite = mode !== 3;
     }
+  }
+
+  /** 当前角色贴图占用的显存（字节） */
+  characterTextureBytes(): number {
+    return this.character ? sceneTextures(this.character.root).reduce((s, t) => s + textureBytes(t), 0) : 0;
   }
 
   render() { this.pipeline.render(); }
