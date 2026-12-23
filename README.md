@@ -9,7 +9,7 @@
 
 ```bash
 npm install
-npm run assets     # 下载测试角色与 HDRI 到 public/assets（约 30 MB，不入库）
+npm run assets     # 下载测试角色与 HDRI 到 public/assets（约 60 MB，不入库）
 npm run dev        # 打开终端里显示的地址
 npm test           # 数学与资产单测
 npm run test:gpu   # 真实 WebGPU 渲染 + HDR 读回门禁（需要 playwright；可加套件名只跑一部分）
@@ -18,7 +18,7 @@ npm run compress     # KTX2 + Meshopt，输出 public/assets/compressed，不动
 node scripts/export-face-template.mjs pixiv-sample 2048   # 导出脸部绘制模板（面板里也有按钮）
 ```
 
-URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|classic|rim|back|neon`、`?forceWebGL=1`、`?sdf=/xx.png`（换脸部阴影图）、`?sdf=none`（强制程序化）。
+URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|classic|rim|back|neon`、`?forceWebGL=1`、`?sdf=/xx.png`（换脸部阴影图）、`?sdf=none`（强制程序化）、`?mode=pbr&asset=ClearCoatTest`（Khronos 材质校准资产，文件名见 `public/assets/pbr`）。
 
 **手绘 Face SDF**：导出模板后在正投影脸上画灰度图，值 = 该点刚变暗时主光偏离正面的角度（白 = 180°，也可选 90° 制），按光从**图像左侧**来画，另一侧自动镜像。面板“脸部阴影 SDF”可直接导入预览，支持反相和左右翻转。
 
@@ -35,8 +35,9 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 | 手绘 Face SDF 导入 / 模板导出（pixiv 示例与 Seed-san 自带一张，其余角色用程序化阈值场） | ✅ |
 | KTX2 / Meshopt 压缩：几何与 VRM 数据无损，角色贴图显存 -75% | ✅ 仅脚本，默认仍加载原模型 |
 | 性能面板：按 Pass 的 GPU 耗时、DrawCall、三角形、贴图显存 | ✅ |
+| PBR 底座 PBR-01~08：能量守恒、镜像法线、AO、清漆、绒面、各向异性、透射、投影耦合（`npm run test:gpu -- pbr`） | ✅ |
 | DrawCall ≤ 60 / 角色（含阴影与后处理） | ✅ 51 / 52 / 56 |
-| NVIDIA FLIP 基线（20 视图，LT-01~08 + WebGL2）、GitHub Actions | ✅ |
+| NVIDIA FLIP 基线（27 视图，LT-01~08、PBR 资产 + WebGL2）、GitHub Actions | ✅ |
 | 真机帧率与 GPU 预算（VERIFICATION 5.2） | ⬜ 只有软件渲染环境，待真机测 |
 | AI 贴图（nano banana 3）| 实测结论见 [tests/nano](./tests/nano/README.md)；发梢、睫毛、蕾丝测试件与两张 SDF 已接入 |
 
@@ -48,8 +49,10 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 4. 原语 7 逐通道 GT 在 E=4 时色相最多偏 39°，达不到 VERIFICATION 4.3 的 12° 门禁；改为 90% 保色相缩放 + 10% 逐通道。
 5. 野生模型没有发丝切线，天使环改用头部球面法线推导切线。
 6. VRM 常按部件各带一份 skin，直接画会超 DrawCall 预算；投影体与同贴图描边按并集骨架合批（`mergeParts.ts`），画面不变。
+7. 漆皮的清漆层靠抬高 F0（0.04→0.12）变亮，不能直接乘增益：掠射处反射会超过入射光。
+8. 透射不能用 three 自带的背景抓取：半透明 Pass 的目标里没有不透明物体。改由管线生成带 mip 的背景快照，场景里没有透射材质时不渲染。玻璃看不到另一块玻璃（只采样不透明画面）。
 
-测试角色：VRM1_Constraint_Twist_Sample © 2022 pixiv Inc.；Seed-san © VirtualCast, Inc.。HDRI：Poly Haven（CC0）。
+测试角色：VRM1_Constraint_Twist_Sample © 2022 pixiv Inc.；Seed-san © VirtualCast, Inc.。HDRI：Poly Haven（CC0）。材质校准资产：Khronos glTF Sample Assets（CC-BY 4.0 / CC0，DragonAttenuation 为 Stanford Graphics Library 条款）。其中 `tests/visual/golden` 截图用到 MetalRoughSpheres（© 2017）、NormalTangentMirrorTest（© 2018）、ClearCoatTest（© 2020），作者 Ed Mackey / Analytical Graphics, Inc.，CC-BY 4.0；CompareSheen、AnisotropyStrengthTest、TransmissionTest 为 CC0（Khronos 与 glTF 标志是 Khronos Group 的商标，不在许可内）。
 
 ---
 

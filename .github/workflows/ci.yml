@@ -40,6 +40,7 @@ jobs:
       matrix:
         include:
           - { name: 材质与预设, run: 'npm run test:gpu -- presets extremes chart gray seam' }
+          - { name: PBR 底座, run: 'npm run test:gpu -- pbr' }
           - { name: 转光, run: 'npm run test:gpu -- turntable' }
           - { name: 降级与性能, run: 'npm run test:gpu -- webgl2 perf' }
           - { name: 压缩, run: 'npm run test:gpu -- compressed' }

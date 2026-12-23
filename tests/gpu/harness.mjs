@@ -39,6 +39,7 @@ export async function frame(page, cfg = {}) {
     if (c.preset) await engine.applyPreset(c.preset, c.hdri);
     if (c.light) Object.assign(engine.light, c.light);
     if (c.view) engine.view(c.view[0], c.view[1] ?? 0, c.view[2]);
+    if (c.look) engine.controls.setLookAt(...c.look, false); // [相机 xyz, 目标 xyz]
     for (const [k, v] of Object.entries(c.u ?? {})) U[k].value = v;
     if (c.debug !== undefined) engine.setDebug(c.debug, c.alt ?? 0);
     engine.step(0);

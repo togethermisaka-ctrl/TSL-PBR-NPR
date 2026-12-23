@@ -6,7 +6,7 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MToonMaterialLoaderPlugin, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { MToonNodeMaterial } from '@pixiv/three-vrm/nodes';
-import { CharacterMaterial, HairDepthMaterial, receivesShadow, type MaterialOptions, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
+import { CharacterMaterial, HairDepthMaterial, PHYSICAL_KEYS, receivesShadow, type MaterialOptions, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
 import { OutlineMaterial, wantsOutline } from '../tsl/materials/outlineMaterial';
 import { LAYER } from '../tsl/pipeline/AnimePipeline';
 import { classify, type MatKind } from './classifier';
@@ -120,8 +120,10 @@ function mergeDraws(parts: CharacterPart[], maps: SourceMaps[]) {
 /** 给一个网格装配材质、描边、Hair Depth 与半透明双 Pass。标定场的测试件也走这里。 */
 export function setupPart(mesh: Mesh, maps: SourceMaps, kind: MatKind, shared: SharedTextures, skinReference?: Color): CharacterPart {
   const part: CharacterPart = { mesh, kind };
+  if ((maps.physical?.anisotropy ?? 0) > 0) ensureTangents(mesh);
   const make = (o: MaterialOptions = {}) => new CharacterMaterial(kind, maps, shared, { skinReference, ...o });
-  mesh.castShadow = !maps.transparent || kind === 'hair';
+  const glass = (maps.physical?.transmission ?? 0) > 0; // 透射：颜色里已含背景，走半透明 Pass 但照常写深度
+  mesh.castShadow = !glass && (!maps.transparent || kind === 'hair');
   mesh.receiveShadow = receivesShadow(kind);
   mesh.frustumCulled = false;
 
@@ -137,16 +139,31 @@ export function setupPart(mesh: Mesh, maps: SourceMaps, kind: MatKind, shared: S
     sibling(mesh, mesh.geometry, make({ pass: 'front' }), 'front', LAYER.TRANSPARENT).renderOrder = 101;
   } else {
     mesh.material = make({ hasIris: kind === 'iris' && writeIrisAttribute(mesh.geometry) });
-    if (maps.transparent) mesh.layers.set(LAYER.TRANSPARENT);
+    if (maps.transparent || glass) mesh.layers.set(LAYER.TRANSPARENT);
   }
 
   if (kind === 'hair') sibling(mesh, mesh.geometry, new HairDepthMaterial(maps), 'depth', LAYER.HAIR);
-  if (!maps.transparent) {
+  if (!maps.transparent && !glass) {
     if (['iris', 'eye', 'eyeHighlight', 'brow'].includes(kind)) mesh.layers.enable(LAYER.EYE);
     if (wantsOutline(kind))
       part.outline = sibling(mesh, createOutlineGeometry(mesh.geometry), new OutlineMaterial(kind, maps, shared, skinReference), 'outline', LAYER.OPAQUE);
   }
   return part;
+}
+
+/**
+ * 各向异性需要正交归一的切线。屏幕导数推出的 T/B 长度随 UV 拉伸变化，旋转后长轴角度会偏。
+ * B 的方向与屏幕导数一致（沿 +v），所以 GLTFLoader 已翻转的 normalScale.y 不用改。
+ */
+function ensureTangents(mesh: Mesh) {
+  const g = mesh.geometry;
+  if (g.getAttribute('tangent') || !g.getAttribute('uv') || !g.getAttribute('normal') || !g.getIndex()) return;
+  const out = new BufferGeometry(); // 其他材质可能共用原几何，不就地修改
+  for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a as BufferAttribute);
+  out.setIndex(g.getIndex());
+  Object.assign(out, { morphAttributes: g.morphAttributes, morphTargetsRelative: g.morphTargetsRelative, boundingBox: g.boundingBox, boundingSphere: g.boundingSphere });
+  out.computeTangents();
+  mesh.geometry = out;
 }
 
 /** 同位网格：共享同一 skeleton 实例与 morph 权重数组，所有 Pass 不会互相滞后一帧 */
@@ -168,16 +185,19 @@ function sibling(mesh: Mesh, geo: BufferGeometry, material: Material, tag: strin
   return out;
 }
 
-function extractMaps(m: any): SourceMaps {
+export function extractMaps(m: any): SourceMaps {
   const e: Color | undefined = m.emissive?.clone().multiplyScalar(m.emissiveIntensity ?? 1);
   const pbr = m.isMeshStandardMaterial === true;
   const tex = (t: Texture | null | undefined) => t ?? null;
   return {
     name: m.name || 'unnamed', color: (m.color as Color)?.clone() ?? new Color(1, 1, 1),
-    map: tex(m.map), normalMap: tex(m.normalMap), emissiveMap: tex(m.emissiveMap), emissive: e,
+    map: tex(m.map), normalMap: tex(m.normalMap), normalScale: m.normalScale?.clone(),
+    aoMap: tex(m.aoMap), aoMapIntensity: m.aoMapIntensity, emissiveMap: tex(m.emissiveMap), emissive: e,
     roughnessMap: pbr ? tex(m.roughnessMap) : null, metalnessMap: pbr ? tex(m.metalnessMap) : null,
     roughness: pbr ? m.roughness : undefined, metalness: pbr ? m.metalness : undefined,
     alphaTest: m.alphaTest, transparent: m.transparent, opacity: m.opacity, side: m.side,
+    physical: m.isMeshPhysicalMaterial === true
+      ? Object.fromEntries(PHYSICAL_KEYS.map((k) => [k, m[k]?.isTexture ? m[k] : m[k]?.clone?.() ?? m[k]])) : undefined,
   };
 }
 

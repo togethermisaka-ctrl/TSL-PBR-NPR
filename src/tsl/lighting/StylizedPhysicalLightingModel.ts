@@ -1,6 +1,9 @@
-import type { DataTexture } from 'three/webgpu';
+import type { DataTexture, Texture } from 'three/webgpu';
 import {
-  PhysicalLightingModel, clamp, diffuseContribution, float, luminance, max, min, mix, normalView, property, vec3, type N,
+  PhysicalLightingModel, attenuationColor, attenuationDistance, cameraPosition, cameraProjectionMatrix, cameraViewMatrix, clamp, clearcoat,
+  clearcoatNormalView, diffuseContribution, float, ior, length, log2, luminance, max, min, mix, modelWorldMatrix, normalView, normalWorld,
+  normalize, positionViewDirection, positionWorld, property, refract, roughness, saturate, screenSize, screenUV, select, specularColorBlended,
+  specularF90, textureBicubicLevel, texture, thickness, transmission, vec2, vec3, vec4, type N,
 } from '../compat';
 import { rampLit, sampleRamp, type RampRow } from '../nodes/toonRamp';
 import { U } from '../uniforms';
@@ -8,6 +11,9 @@ import { U } from '../uniforms';
 /** 供 Debug View 09 读取 */
 export const dbgDiffuse = property('vec3', 'dbgDiffuse');
 export const dbgSpecular = property('vec3', 'dbgSpecular');
+/** 直接光高光（含清漆、绒光，不含 IBL）与全部漫反射，供 PBR 门禁读取 */
+export const dbgDirectSpecular = property('vec3', 'dbgDirectSpecular');
+export const dbgAllDiffuse = property('vec3', 'dbgAllDiffuse');
 
 export interface StylizedOptions {
   clearcoat?: boolean;
@@ -18,8 +24,11 @@ export interface StylizedOptions {
   skinMask?: N;
   specular?: N;
   iblSpecular?: N;
-  /** 清漆层增益：二次元漆皮需要比物理 F0=0.04 更亮的反射 */
-  coatGain?: number;
+  anisotropy?: boolean;
+  /** 透射：带 mip 的不透明场景色（含背景） */
+  backdrop?: Texture;
+  /** 清漆层 F0。二次元漆皮需要比物理值 0.04 更亮的正视反射；抬 F0 而不是乘增益，掠射处仍不超过 1 */
+  coatF0?: number;
   /** 替换主光的明暗坐标（Face SDF / 眼睛），0.5 为交界 */
   shadeOverride?: (lambert: N) => N;
   /** 额外遮蔽，1=不遮 */
@@ -27,14 +36,22 @@ export interface StylizedOptions {
   /** 漫反射整体调制（丝袜透肉） */
   diffuseMod?: N;
   /** 额外高光（Kajiya-Kay / 绒光） */
-  extraSpecular?: (L: N, lightColor: N, lit: N) => N;
+  extraSpecular?: (L: N, lightColor: N, lit: N, visible: N) => N;
   /** 亮度上限，保色相；weight 控制作用范围 */
   luminanceClamp?: { max: N; weight: N };
 }
 
 export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
   constructor(private o: StylizedOptions) {
-    super(o.clearcoat ?? false, o.sheen ?? false);
+    // 透射不交给 three：它从当前渲染目标抓背景，而半透明 Pass 的目标里没有不透明物体
+    super(o.clearcoat ?? false, o.sheen ?? false, false, o.anisotropy ?? false);
+  }
+
+  start(builder: any) {
+    super.start(builder);
+    if (!this.o.backdrop) return;
+    builder.context.backdrop = refractScene(this.o.backdrop, (this as any).dfg);
+    builder.context.backdropAlpha = transmission;
   }
 
   direct(data: any, builder: any) {
@@ -62,8 +79,9 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
 
     let u: N = dotNL.sub(U.celMid).mul(0.5).add(0.5);
     if (o.shadeOverride) u = o.shadeOverride(u);
-    let occ: N = float(1);
-    if (shadowed) occ = min(occ, mix(float(1), vec3(lightNode.shadowNode).x, U.selfShadow));
+    let occ: N = float(1), visible: N = float(1);
+    if (shadowed) visible = vec3(lightNode.shadowNode).x;
+    if (shadowed) occ = min(occ, mix(float(1), visible, U.selfShadow));
     if (o.occlusion) occ = min(occ, o.occlusion());
     // 遮蔽只把坐标压进暗部，与自身背光取较暗者，绝不相乘叠黑
     u = min(u, mix(float(0.3), float(1), occ)).toVar();
@@ -71,7 +89,7 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
     let term: N = sampleRamp(o.ramp, u, o.row);
     if (o.skinMask) term = mix(term, sampleRamp(o.ramp, u, 'skin'), o.skinMask);
     reflectedLight.directDiffuse.assign(diffuse0.add(diffuseContribution.mul(irradiance).mul(term).mul(mod)));
-    if (o.extraSpecular) reflectedLight.directSpecular.addAssign(o.extraSpecular(L, irradiance, rampLit(u)));
+    if (o.extraSpecular) reflectedLight.directSpecular.addAssign(o.extraSpecular(L, irradiance, rampLit(u), visible));
   }
 
   indirect(builder: any) {
@@ -85,11 +103,23 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
   }
 
   finish(builder: any) {
-    if (this.o.coatGain && this.clearcoat) {
-      this.clearcoatSpecularDirect.mulAssign(this.o.coatGain);
-      this.clearcoatSpecularIndirect.mulAssign(this.o.coatGain);
+    const self = this as any;
+    let direct: N = builder.context.reflectedLight.directSpecular;
+    if (self.sheen) direct = direct.add(self.sheenSpecularDirect);
+    if (self.clearcoat) direct = direct.add(self.clearcoatSpecularDirect.mul(clearcoat));
+    if (self.clearcoat && this.o.coatF0) {
+      // three 把 F0 写死为 0.04。按 Schlick 比值换算到新 F0，底层也按新的 Fresnel 让出能量
+      const g = saturate(clearcoatNormalView.dot(positionViewDirection)).oneMinus().pow(5);
+      const F = (f0: number) => g.mul(1 - f0).add(f0);
+      const k = F(this.o.coatF0).div(F(0.04)).toVar();
+      self.clearcoatSpecularDirect.mulAssign(k);
+      self.clearcoatSpecularIndirect.mulAssign(k);
+      const out = builder.context.outgoingLight;
+      out.mulAssign(clearcoat.mul(F(this.o.coatF0)).oneMinus().div(clearcoat.mul(F(0.04)).oneMinus().max(1e-3)));
     }
     super.finish(builder);
+    dbgDirectSpecular.assign(direct);
+    dbgAllDiffuse.assign(builder.context.reflectedLight.directDiffuse.add(builder.context.reflectedLight.indirectDiffuse));
     const { outgoingLight, reflectedLight } = builder.context;
     dbgDiffuse.assign(reflectedLight.directDiffuse);
     dbgSpecular.assign(outgoingLight.sub(reflectedLight.directDiffuse).sub(reflectedLight.indirectDiffuse).max(0));
@@ -99,4 +129,23 @@ export class StylizedPhysicalLightingModel extends PhysicalLightingModel {
       outgoingLight.mulAssign(mix(float(1), k, this.o.luminanceClamp.weight));
     }
   }
+}
+
+/**
+ * 屏幕空间折射（KHR_materials_transmission / volume / ior）。
+ * 出射点按未做去透视的投影求偏移再加到 screenUV 上，与角色的去透视顶点变换不冲突。
+ */
+function refractScene(scene: Texture, dfg: N): N {
+  const V = normalize(cameraPosition.sub(positionWorld));
+  const scale = vec3(length(modelWorldMatrix[0].xyz), length(modelWorldMatrix[1].xyz), length(modelWorldMatrix[2].xyz));
+  const ray = normalize(refract(V.negate(), normalize(normalWorld), float(1).div(ior))).mul(thickness).mul(scale).toVar();
+  const project = (p: N) => { const c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1))); return c.xy.div(c.w).mul(vec2(0.5, -0.5)); };
+  const at = clamp(screenUV.add(project(positionWorld.add(ray)).sub(project(positionWorld))), 0, 1);
+  const lod = log2(screenSize.x).mul(roughness).mul(clamp(ior.mul(2).sub(2), 0, 1)); // ior=1 时没有微表面折射
+  const behind = textureBicubicLevel(texture(scene, at), lod).rgb;
+  // Beer 定律；attenuationDistance=0 表示不衰减
+  const beer = attenuationColor.max(1e-4).pow(vec3(length(ray).div(attenuationDistance.max(1e-6))));
+  const T = diffuseContribution.mul(select(attenuationDistance.greaterThan(0), beer, vec3(1)));
+  const F = specularColorBlended.mul(dfg.x).add(specularF90.mul(dfg.y));
+  return behind.mul(T).mul(F.oneMinus());
 }

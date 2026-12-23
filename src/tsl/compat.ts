@@ -24,6 +24,9 @@ export const {
   diffuseColor, diffuseContribution, roughness, metalness, output, emissive,
   packNormalToRGB: directionToColor, unpackRGBToNormal: colorToDirection, perspectiveDepthToViewZ, normalMap,
   mrt, renderOutput,
+  // PBR 扩展：清漆 / 透射
+  clearcoat, clearcoatNormalView, cameraPosition, normalWorld, log2, textureBicubicLevel,
+  ior, thickness, transmission, attenuationColor, attenuationDistance, specularColorBlended, specularF90,
 } = T as Record<string, N>;
 
 /** bloom 是位置参数：(input, strength, radius, threshold) */

@@ -1,5 +1,5 @@
 import {
-  Color, DepthFormat, DepthTexture, FloatType, HalfFloatType, NearestFilter, NoToneMapping, RenderPipeline,
+  Color, DepthFormat, DepthTexture, FloatType, HalfFloatType, LinearMipmapLinearFilter, NearestFilter, NodeMaterial, NoToneMapping, QuadMesh, RenderPipeline,
   RenderTarget, SRGBColorSpace, UnsignedByteType, Vector2, type Camera, type Scene, type WebGPURenderer,
 } from 'three/webgpu';
 import {
@@ -23,7 +23,7 @@ function depthTex() {
 
 /**
  * 物理分离的多 Pass 管线：
- *   0a Hair Depth → 0b Eye Overlay → 1 Opaque MRT → 2 Transparent Forward → 3 合成
+ *   0a Hair Depth → 0b Eye Overlay → 1 Opaque MRT → （有透射材质时）背景快照 → 2 Transparent Forward → 3 合成
  * 手工编排 RenderTarget 而不用 PassNode：材质要采样前序 Pass，且透明 Pass 要与
  * Opaque 共享同一张深度，显式顺序最不容易踩嵌套渲染的坑。
  */
@@ -32,6 +32,11 @@ export class AnimePipeline {
   readonly eye = new RenderTarget(1, 1, { type: HalfFloatType, depthTexture: depthTex() });
   readonly opaque = new RenderTarget(1, 1, { count: 3, type: HalfFloatType, depthTexture: depthTex() });
   readonly transparent = new RenderTarget(1, 1, { type: HalfFloatType, depthTexture: this.opaque.depthTexture });
+
+  /** 合成了背景与 Rim 的不透明画面，带 mip，供透射采样。没有透射材质时保持 1×1、不渲染 */
+  readonly backdrop = new RenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: LinearMipmapLinearFilter });
+  private _refraction = false;
+  private backdropQuad: QuadMesh;
 
   readonly u = {
     bgTop: uniform(new Color()), bgBottom: uniform(new Color()),
@@ -59,6 +64,25 @@ export class AnimePipeline {
     this.post = new RenderPipeline(renderer);
     this.post.outputColorTransform = false; // 自己负责 Tonemap → sRGB → FXAA 的顺序
     this.post.outputNode = this.compose() as any;
+    const m = new NodeMaterial();
+    (m as any).fragmentNode = Fn(() => vec4(this.opaqueColor(screenUV).hdr, 1))();
+    this.backdropQuad = new QuadMesh(m);
+  }
+
+  get refraction() { return this._refraction; }
+  set refraction(on: boolean) {
+    this._refraction = on;
+    this.backdrop.setSize(on ? this.size.x : 1, on ? this.size.y : 1);
+  }
+
+  /** 不透明画面：背景 + 材质色 + Depth Rim，未乘曝光 */
+  private opaqueColor(suv: N) {
+    const [cT, nT] = this.opaque.textures, depth = this.opaque.depthTexture!;
+    const col = texture(cT, suv).toVar(), nrm = texture(nT, suv).toVar();
+    const rim = depthRim(depth, suv, colorToDirection(nrm.rgb).toVar(), linearDepth(depth, suv).toVar()).mul(nrm.a).toVar();
+    const hdr = mix(this.background(), col.rgb, col.a).toVar();
+    hdr.addAssign(U.keyColor.mul(col.rgb.mul(0.7).add(0.3)).mul(rim).mul(U.rimStrength).mul(col.a));
+    return { col, nrm, rim, hdr };
   }
 
   /** 背景渐变，地面也用它淡出 */
@@ -68,21 +92,13 @@ export class AnimePipeline {
   }
 
   private compose(): N {
-    const [cT, nT, eT] = this.opaque.textures;
-    const depth = this.opaque.depthTexture!;
+    const eT = this.opaque.textures[2];
     const suv = screenUV;
     const bloomNode = bloom(texture(eT), 0.38, 0.4, 0.1);
 
     const composed = Fn(() => {
-      const col = texture(cT, suv).toVar();
-      const nrm = texture(nT, suv).toVar();
+      const { col, nrm, rim, hdr } = this.opaqueColor(suv);
       const tr = texture(this.transparent.texture, suv).toVar();
-      const z = linearDepth(depth, suv).toVar();
-      const nV = colorToDirection(nrm.rgb).toVar();
-      const rim = depthRim(depth, suv, nV, z).mul(nrm.a).toVar();
-
-      const hdr = mix(this.background(), col.rgb, col.a).toVar();
-      hdr.addAssign(U.keyColor.mul(col.rgb.mul(0.7).add(0.3)).mul(rim).mul(U.rimStrength).mul(col.a));
       hdr.assign(hdr.mul(tr.a.oneMinus()).add(tr.rgb)); // tr 已是预乘
       hdr.addAssign(bloomNode.rgb.mul(this.u.bloom));
       hdr.mulAssign(this.u.exposure);
@@ -112,6 +128,7 @@ export class AnimePipeline {
     if (this.size.x === w && this.size.y === h) return;
     this.size.set(w, h);
     for (const rt of [this.hair, this.eye, this.opaque, this.transparent]) rt.setSize(w, h);
+    if (this._refraction) this.backdrop.setSize(w, h);
     this.resized = true;
     U.pxScale.value = Math.max(0.7, h / 1080);
   }
@@ -140,6 +157,10 @@ export class AnimePipeline {
     r.setMRT(this.sceneMRT);
     pass('opaque', this.opaque, LAYER.OPAQUE);
     r.setMRT(null);
+    if (this._refraction) {
+      r.setRenderTarget(this.backdrop);
+      this.perf.mark('backdrop', () => this.backdropQuad.render(r));
+    }
 
     r.autoClearDepth = false; // 复用 Opaque 深度
     pass('transparent', this.transparent, LAYER.TRANSPARENT);

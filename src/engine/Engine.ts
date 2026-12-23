@@ -3,11 +3,12 @@ import { VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three/webgpu';
 import { Fn, float, length, mix, mrt, output, positionWorld, smoothstep, vec3, vec4 } from '../tsl/compat';
 import { loadCharacter, type Character } from '../assets/CharacterLoader';
-import { loadEnvironment } from '../assets/environment';
+import { loadEnvironment, uniformEnvironment } from '../assets/environment';
 import { bakeFaceSdf, decodeRaw, importFaceSdf, type FaceSdfImport } from '../assets/faceSdf';
 import { renderFaceTemplate, toPng } from '../assets/faceTemplate';
 import { headToWorld } from '../assets/headAxis';
 import { createCalibrationRig } from '../lookdev/calibration';
+import { loadPbrAsset } from '../lookdev/pbrAsset';
 import { PRESETS, dirFromAzEl, kelvinToColor, type TodPreset } from '../lookdev/presets';
 import { Life } from '../presentation/Life';
 import { sceneTextures, textureBytes } from './textureMemory';
@@ -36,7 +37,7 @@ export class Engine {
 
   private key = new THREE.DirectionalLight(0xffffff, 1);
   private fills = [new THREE.DirectionalLight(), new THREE.DirectionalLight()];
-  private shared: SharedTextures;
+  readonly shared: SharedTextures;
   private envAverage = new THREE.Color(0.4, 0.4, 0.4);
   private envCache = new Map<string, ReturnType<typeof loadEnvironment>>();
   private loadTicket = 0;
@@ -52,6 +53,7 @@ export class Engine {
     this.shared = {
       faceSdf: bakeFaceSdf(), ramp: bakeRamp(), strandNoise: createStrandNoise(),
       hairDepth: this.pipeline.hair.depthTexture!, eyeColor: this.pipeline.eye.texture, eyeDepth: this.pipeline.eye.depthTexture!,
+      backdrop: this.pipeline.backdrop.texture,
     };
 
     const { key } = this;
@@ -106,11 +108,28 @@ export class Engine {
     }
     this.character = c;
     this.scene.add(c.root);
+    this.syncRefraction();
     U.headCenter.value.copy(c.head.center);
     U.headRadii.value.copy(c.head.radii);
     this.life = new Life(c.vrm, () => this.forward);
     this.life.enabled = !this.opt.ci;
     this.step(0);
+  }
+
+  /** 载入 glTF 材质校准资产（PBR-01~08），居中摆放、不带角色与地面 */
+  async loadAsset(url: string) {
+    const g = await loadPbrAsset(url, this.shared);
+    this.scene.getObjectByName('floor')!.visible = false;
+    this.scene.getObjectByName('pbr-asset')?.removeFromParent();
+    this.scene.add(g);
+    this.syncRefraction();
+  }
+
+  /** 场景里有透射材质时才渲染背景快照 */
+  syncRefraction() {
+    let on = false;
+    this.scene.traverse((o) => { on ||= ((o as THREE.Mesh).material as any)?.transmission > 0; });
+    if (on !== this.pipeline.refraction) this.pipeline.refraction = on;
   }
 
   async applyPreset(id: string, hdri?: string) {
@@ -131,8 +150,10 @@ export class Engine {
     });
   }
 
+  /** HDRI 名，或 `uniform:0.5` 这样的均匀环境 */
   async setEnvironment(name: string) {
-    if (!this.envCache.has(name)) this.envCache.set(name, loadEnvironment(`/assets/${name}.hdr`));
+    const uni = name.match(/^uniform:([\d.]+)$/);
+    if (!this.envCache.has(name)) this.envCache.set(name, uni ? Promise.resolve(uniformEnvironment(+uni[1])) : loadEnvironment(`/assets/${name}.hdr`));
     const env = await this.envCache.get(name)!;
     this.scene.environment = env.texture;
     this.envAverage.copy(env.average);

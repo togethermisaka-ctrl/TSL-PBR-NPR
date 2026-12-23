@@ -71,7 +71,7 @@ export function createPanel(engine: Engine, state: { model: string; preset: stri
 }
 
 const PASS_LABEL: Record<PassName | 'shadow' | 'other', string> = {
-  shadow: '阴影贴图', hairDepth: '头发深度', eye: '眼部叠加', opaque: '不透明', transparent: '半透明', post: '后处理', other: '其他',
+  shadow: '阴影贴图', hairDepth: '头发深度', eye: '眼部叠加', opaque: '不透明', backdrop: '透射背景', transparent: '半透明', post: '后处理', other: '其他',
 };
 
 /** GPU 耗时取滑动平均；浏览器默认把时间戳量化到 100 µs，单帧读数会跳 */
