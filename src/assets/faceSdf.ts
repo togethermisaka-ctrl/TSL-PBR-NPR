@@ -10,10 +10,11 @@ const gauss = (x: number, y: number, cx: number, cy: number, sx: number, sy: num
  */
 export function faceThreshold(x: number, y: number, back: boolean): number {
   const phi = Math.asin(Math.min(1, Math.max(-1, x * 0.98)));
-  let s = 0.5 + (phi / Math.PI) * 0.86;
+  let s = 0.5 + (phi / Math.PI) * 1.02; // 解析解为 1；过窄会让整片脸在相邻几帧内同时入影
   const style = back ? 0.35 : 1;
-  s -= style * 0.13 * gauss(x, y, -0.13, -0.3, 0.13, 0.17); // 鼻侧投影
-  s += style * 0.12 * gauss(x, y, -0.45, -0.18, 0.17, 0.2); // 远侧脸颊三角光
+  // 鼻侧投影：鼻翼高度上的小楔形，越往下越向远侧拉开。放高了会在眼角旁边变成一块圆斑
+  s -= style * 0.085 * gauss(x, y, -0.07 - 0.22 * Math.max(0, -0.4 - y), -0.49, 0.07, 0.1);
+  s += style * 0.06 * gauss(x, y, -0.45, -0.36, 0.17, 0.2); // 远侧脸颊三角光
   s -= style * 0.03 * gauss(x, y, 0, -0.85, 0.6, 0.18); // 下颌略早入影
   return Math.min(0.94, Math.max(0.05, s));
 }

@@ -5,12 +5,13 @@ import { clamp, float, fwidth, smoothstep, texture, vec2, type N } from '../comp
 export const RAMP_ROWS = ['skin', 'hair', 'cloth', 'hard', 'stocking', 'eye', 'neutral', 'spare'] as const;
 export type RampRow = (typeof RAMP_ROWS)[number];
 
-interface RowSpec { shadow: string; deep: string; soft: number; sss?: string; sssWidth?: number }
+export interface RowSpec { shadow: string; deep: string; soft: number; bias?: number; sss?: string; sssWidth?: number }
 
-const SPEC: Record<RampRow, RowSpec> = {
+/** 手调色阶。改后重新 bakeRamp 即可，不重编译着色器 */
+export const RAMP_SPEC: Record<RampRow, RowSpec> = {
   skin: { shadow: '#e0a294', deep: '#c98a84', soft: 0.04, sss: '#e87860', sssWidth: 0.14 },
   hair: { shadow: '#9088b8', deep: '#7c74a4', soft: 0.04 },
-  cloth: { shadow: '#747eae', deep: '#5f689a', soft: 0.34 },
+  cloth: { shadow: '#747eae', deep: '#5f689a', soft: 0.62, bias: 0.32 }, // 纤维多次散射：过渡带宽且偏向受光侧，正对光处仍到 1（不发灰）
   hard: { shadow: '#8f98c0', deep: '#767fa8', soft: 0.03 },
   stocking: { shadow: '#8a7f98', deep: '#6f6580', soft: 0.16 },
   eye: { shadow: '#c8c0d8', deep: '#c8c0d8', soft: 0.9 },
@@ -26,8 +27,8 @@ const sm = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max
 
 /** 横轴 u=0.5+(N·L−mid)/2，明暗交界恒在 0.5。返回线性 RGB。 */
 export function rampColor(row: RampRow, u: number, p = rampParams): [number, number, number] {
-  const s = SPEC[row], d = (u - 0.5) * 2;
-  const lit = sm(-s.soft * p.softness, s.soft * p.softness, d);
+  const s = RAMP_SPEC[row], d = (u - 0.5) * 2, b = s.bias ?? 0;
+  const lit = sm(b - s.soft * p.softness, b + s.soft * p.softness, d);
   const deep = 1 - sm(-0.75, -0.35, d);
   const cs = new Color(s.shadow), cd = new Color(s.deep), sss = new Color(s.sss ?? '#ffffff');
   const band = s.sss ? Math.max(0, 1 - Math.abs(d) / s.sssWidth!) * p.sssStrength : 0;

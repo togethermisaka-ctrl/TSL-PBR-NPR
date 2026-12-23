@@ -29,6 +29,28 @@ async function stats(page, cfg) {
   }, [W, H]);
 }
 
+/** 五联球球面等距采样，近似 gamma 后的颜色向量。整帧一次读回（768×8 字节，行天然 256 对齐） */
+const grayBalls = (page) => page.evaluate(async () => {
+  const { engine } = window.__app, out = {}, G = 15, W = 768, H = 384;
+  const from = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
+  const px = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, 0, 0, W, H, 0);
+  const meshes = [];
+  engine.scene.traverse((o) => { if (/^ball-(skin|metal|stocking|patent|cloth)$/.test(o.name) && o.position.x > 0) meshes.push(o); });
+  for (const o of meshes) {
+    const c = o.getWorldPosition(o.position.clone()), e = c.clone(); e.y += o.geometry.parameters.radius;
+    c.project(engine.camera); e.project(engine.camera);
+    const r = Math.abs(e.y - c.y) * 0.5 * H * 0.92, x = (c.x * 0.5 + 0.5) * W, y = (0.5 - c.y * 0.5) * H, v = [];
+    for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+      const u = (i / (G - 1)) * 2 - 1, w = (j / (G - 1)) * 2 - 1;
+      if (u * u + w * w > 1) continue;
+      const p = (Math.round(y + w * r) * W + Math.round(x + u * r)) * 4;
+      v.push(...[0, 1, 2].map((k) => Math.min(1.5, from(px[p + k])) ** (1 / 2.2)));
+    }
+    out[o.name.slice(5)] = v;
+  }
+  return out;
+});
+
 let failed = 0;
 const lines = [];
 const check = (name, ok, detail) => { if (!ok) failed++; lines.push(`${ok ? 'PASS' : 'FAIL'}  ${name}  ${detail}`); };
@@ -59,8 +81,9 @@ const suites = {
     const N = y.length, at = (i) => y[(i + N) % N];
     const d1 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - y[i])));
     const d2 = Math.max(...y.map((_, i) => Math.abs(at(i + 1) - 2 * y[i] + at(i - 1))));
+    if (process.env.CURVE) lines.push('      ' + y.map((v, i) => `${i * 5}:${v.toFixed(3)}`).join(' '));
     const loop = (await stats(page, { light: { az: 360 } })).ids[FACE].mean;
-    check('转光一阶差分 < 0.04', d1 < 0.04, `max=${f3(d1)}  亮度范围 ${f3(Math.min(...y))}~${f3(Math.max(...y))}`);
+    check('转光一阶差分 < 0.04', d1 < 0.04, `max=${f3(d1)} @${y.findIndex((_, i) => Math.abs(at(i + 1) - y[i]) === d1) * 5}°  亮度范围 ${f3(Math.min(...y))}~${f3(Math.max(...y))}`);
     check('转光二阶差分 < 0.025', d2 < 0.025, `max=${f3(d2)}`);
     check('转光首尾闭环 < 1e-3', Math.abs(loop - y[0]) < 1e-3, f3(Math.abs(loop - y[0])));
   },
@@ -112,26 +135,7 @@ const suites = {
     // LT-05：统一灰 Albedo 后，五类材质仅凭光照响应就要能两两区分
     const { page } = await open('mode=lookdev', [768, 384]);
     await frame(page, { sceneOnly: true, preset: 'classic', view: ['full', 0, 4.6], u: { gray: 1 } });
-    const balls = await page.evaluate(async () => {
-      const { engine } = window.__app, out = {}, G = 15;
-      const from = (h) => { const e = (h >> 10) & 31, f = h & 1023; return e ? 2 ** (e - 15) * (1 + f / 1024) : 2 ** -14 * (f / 1024); };
-      const seen = {};
-      const meshes = [];
-      engine.scene.traverse((o) => { if (/^ball-(skin|metal|stocking|patent|cloth)$/.test(o.name) && o.position.x > 0) meshes.push(o); });
-      for (const o of meshes) {
-        const c = o.getWorldPosition(o.position.clone()), e = c.clone(); e.y += o.geometry.parameters.radius;
-        c.project(engine.camera); e.project(engine.camera);
-        const r = Math.abs(e.y - c.y) * 0.5 * 384 * 0.92, x = (c.x * 0.5 + 0.5) * 768, y = (0.5 - c.y * 0.5) * 384, v = [];
-        for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
-          const u = (i / (G - 1)) * 2 - 1, w = (j / (G - 1)) * 2 - 1;
-          if (u * u + w * w > 1) continue;
-          const p = await engine.renderer.readRenderTargetPixelsAsync(engine.pipeline.opaque, Math.round(x + u * r), Math.round(y + w * r), 1, 1, 0);
-          v.push(...[0, 1, 2].map((k) => Math.min(1.5, from(p[k])) ** (1 / 2.2)));
-        }
-        out[o.name.slice(5)] = v;
-      }
-      return out;
-    });
+    const balls = await grayBalls(page);
     const n = Object.keys(balls), pairs = [];
     for (let i = 0; i < n.length; i++) for (let j = i + 1; j < n.length; j++) {
       const a = balls[n[i]], b = balls[n[j]];

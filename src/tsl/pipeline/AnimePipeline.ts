@@ -126,9 +126,8 @@ export class AnimePipeline {
 
     if (this.resized) {
       // three 会在 RT 首次使用时插入一次清屏，连共享的 Opaque 深度一起清掉（表现为缩放后闪一帧穿透）。
-      // 在 Opaque 之前先让它发生
-      r.setRenderTarget(this.transparent);
-      r.clear();
+      // 在 Opaque 之前先让它发生。共享深度归 opaque 所有，必须由 opaque 先建到新尺寸，否则附件尺寸不一致
+      for (const rt of [this.opaque, this.transparent]) { r.setRenderTarget(rt); r.clear(); }
       this.resized = false;
     }
     pass(this.hair, LAYER.HAIR); // 层内只有 HairDepthMaterial
