@@ -1,0 +1,78 @@
+name: CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLAYWRIGHT: 1.63.0
+  # 与基线（tests/visual/golden/env.json）同版本；Playwright 1.63 自带的是 153。升级时要重新生成并人工确认基线
+  CHROME: 159.0.8154.112
+  # 原版 Chrome 自带的 SwiftShader 不支持 --use-angle=vulkan（缺实例扩展），WebGPU 画布会建不出来、设备丢失。
+  # 开发容器换过 SwiftShader，那边仍用 CLAUDE.md 的参数
+  CHROMIUM_ANGLE: swiftshader
+
+jobs:
+  unit:
+    # 同仓库 PR 已由 push 触发，不重复跑
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  gpu:
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 材质与预设, run: 'npm run test:gpu -- presets extremes chart gray seam' }
+          - { name: 转光, run: 'npm run test:gpu -- turntable' }
+          - { name: 降级与性能, run: 'npm run test:gpu -- webgl2 perf' }
+          - { name: 压缩, run: 'npm run test:gpu -- compressed' }
+          - { name: FLIP, run: 'npm run test:visual', visual: true }
+    name: gpu (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v6
+        if: matrix.visual
+        with: { python-version: '3.12' }
+      - if: matrix.visual
+        run: pip install -r tests/visual/requirements.txt
+      - run: npm ci
+      # 浏览器只在 CI 里装，不写进 package.json（开发容器已预装）
+      - run: |
+          npm install --no-save playwright@$PLAYWRIGHT
+          npx playwright install-deps chromium
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/chrome.zip" "https://storage.googleapis.com/chrome-for-testing-public/$CHROME/linux64/chrome-headless-shell-linux64.zip"
+          unzip -q "$RUNNER_TEMP/chrome.zip" -d "$RUNNER_TEMP"
+          echo "CHROMIUM_PATH=$RUNNER_TEMP/chrome-headless-shell-linux64/chrome-headless-shell" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        with:
+          path: public/assets
+          key: assets-${{ hashFiles('scripts/fetch-assets.mjs') }}
+      - run: npm run assets
+      - run: ${{ matrix.run }}
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: failure-${{ strategy.job-index }}
+          path: |
+            tests/gpu/out
+            tests/visual/out
+          if-no-files-found: ignore

@@ -80,12 +80,19 @@ const isDebug = (mode: number): N => U.debugMode.equal(mode).and(screenUV.x.less
 
 export class CharacterMaterial extends MeshPhysicalNodeMaterial {
   private stylized: StylizedOptions;
+  /** 供模板导出复用源贴图 */
+  readonly sourceMap: Texture | null;
+  readonly sourceEmissiveMap: Texture | null;
+  readonly sourceColor: Color;
 
   constructor(readonly kind: MatKind, src: SourceMaps, shared: SharedTextures, opts: MaterialOptions = {}) {
     super();
     const k = KINDS[kind];
     const self = this as any;
     this.name = `${src.name}:${kind}`;
+    this.sourceMap = src.map ?? null;
+    this.sourceEmissiveMap = src.emissiveMap ?? null;
+    this.sourceColor = src.color.clone();
     if (src.side !== undefined) this.side = src.side;
     this.alphaTest = src.alphaTest ?? 0;
     this.transparent = src.transparent ?? false;

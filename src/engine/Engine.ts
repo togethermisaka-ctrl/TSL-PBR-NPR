@@ -4,20 +4,25 @@ import * as THREE from 'three/webgpu';
 import { Fn, float, length, mix, mrt, output, positionWorld, smoothstep, vec3, vec4 } from '../tsl/compat';
 import { loadCharacter, type Character } from '../assets/CharacterLoader';
 import { loadEnvironment } from '../assets/environment';
-import { bakeFaceSdf } from '../assets/faceSdf';
+import { bakeFaceSdf, decodeRaw, importFaceSdf, type FaceSdfImport } from '../assets/faceSdf';
+import { renderFaceTemplate, toPng } from '../assets/faceTemplate';
 import { headToWorld } from '../assets/headAxis';
 import { createCalibrationRig } from '../lookdev/calibration';
 import { PRESETS, dirFromAzEl, kelvinToColor, type TodPreset } from '../lookdev/presets';
 import { Life } from '../presentation/Life';
+import { sceneTextures, textureBytes } from './textureMemory';
 import type { SharedTextures } from '../tsl/materials/characterMaterial';
 import { createStrandNoise } from '../tsl/nodes/hairKajiyaKay';
 import { bakeRamp, rampParams } from '../tsl/nodes/toonRamp';
-import { AnimePipeline } from '../tsl/pipeline/AnimePipeline';
+import { AnimePipeline, LAYER } from '../tsl/pipeline/AnimePipeline';
 import { U } from '../tsl/uniforms';
 
 CameraControls.install({ THREE });
 
-export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean }
+/** 自带手绘 Face SDF 的角色；其余用程序化阈值场 */
+const FACE_SDF: Record<string, string> = { VRM1_Constraint_Twist_Sample: '/sdf/pixiv-sample.png', 'Seed-san': '/sdf/seed-san.png' };
+
+export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean; perf: boolean }
 
 export class Engine {
   readonly renderer: THREE.WebGPURenderer;
@@ -40,7 +45,7 @@ export class Engine {
   private forward = new THREE.Vector3(0, 0, 1);
 
   constructor(readonly canvas: HTMLCanvasElement, readonly opt: EngineOptions) {
-    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: opt.forceWebGL });
+    this.renderer = new THREE.WebGPURenderer({ canvas, antialias: false, forceWebGL: opt.forceWebGL, trackTimestamp: opt.perf });
     this.renderer.shadowMap.enabled = true;
     this.renderer.setPixelRatio(opt.ci ? 1 : Math.min(devicePixelRatio, 2));
     this.pipeline = new AnimePipeline(this.renderer, this.scene, this.camera);
@@ -56,6 +61,9 @@ export class Engine {
     key.shadow.radius = 4;
     key.shadow.normalBias = 0.02;
     Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 12 });
+    // 显式指定，否则会沿用当前 Pass 的 layer；SHADOW 层放合批后的投影体
+    key.shadow.camera.layers.set(LAYER.OPAQUE);
+    key.shadow.camera.layers.enable(LAYER.SHADOW);
     key.target.position.set(0, 0.85, 0);
     this.scene.add(key, key.target);
     for (const f of this.fills) { f.userData.role = 'fill'; this.scene.add(f, f.target); }
@@ -63,11 +71,11 @@ export class Engine {
     for (const l of [key, ...this.fills]) l.layers.enableAll();
 
     this.scene.add(this.createFloor());
-    if (opt.lookdev) this.scene.add(createCalibrationRig(this.shared));
   }
 
   async init() {
     await this.renderer.init();
+    if (this.opt.lookdev) this.scene.add(await createCalibrationRig(this.shared));
     this.controls = new CameraControls(this.camera, this.canvas);
     Object.assign(this.controls, { minDistance: 0.35, maxDistance: 16, smoothTime: this.opt.ci ? 0 : 0.2 });
     this.resize();
@@ -91,6 +99,7 @@ export class Engine {
     const ticket = ++this.loadTicket;
     const c = await loadCharacter(url, this.shared, this.renderer);
     if (ticket !== this.loadTicket) return VRMUtils.deepDispose(c.root); // 期间又选了别的角色
+    await this.setFaceSdf(FACE_SDF[(c.vrm.meta as any).name] ?? null);
     if (this.character) {
       this.scene.remove(this.character.root);
       VRMUtils.deepDispose(this.character.root);
@@ -192,6 +201,23 @@ export class Engine {
   /** 改过 rampParams 后原地重烘 */
   rebakeRamp() { bakeRamp(rampParams, this.shared.ramp); }
 
+  /** Face SDF 绘制模板（正投影 PNG） */
+  async exportFaceTemplate(size = 1024): Promise<Blob> {
+    if (!this.character) throw new Error('还没有载入角色');
+    return toPng(await renderFaceTemplate(this.renderer, this.scene, this.character, size));
+  }
+
+  /** 换用手绘 Face SDF；传 null 恢复程序化阈值场。原地改写贴图，不重编译 */
+  async setFaceSdf(src: string | Blob | null, opt?: FaceSdfImport) {
+    if (!src) return void bakeFaceSdf(this.shared.faceSdf);
+    if (typeof src === 'string') {
+      const res = await fetch(src);
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) throw new Error(`读不到 Face SDF：${src}`);
+      src = await res.blob();
+    }
+    importFaceSdf(await decodeRaw(src), this.shared.faceSdf, opt);
+  }
+
   setDebug(mode: number, alt = 0) {
     U.debugMode.value = mode;
     U.debugAlt.value = alt;
@@ -203,6 +229,11 @@ export class Engine {
       (p.mesh.material as THREE.Material).colorWrite = mode !== 3;
       (p.mesh.material as THREE.Material).depthWrite = mode !== 3;
     }
+  }
+
+  /** 当前角色贴图占用的显存（字节） */
+  characterTextureBytes(): number {
+    return this.character ? sceneTextures(this.character.root).reduce((s, t) => s + textureBytes(t), 0) : 0;
   }
 
   render() { this.pipeline.render(); }

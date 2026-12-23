@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, Object3D, Quaternion, SkinnedMesh, Vector3, type Material, type Texture, type WebGPURenderer,
+  BufferAttribute, BufferGeometry, Color, Matrix4, Mesh, MeshBasicNodeMaterial, Object3D, Quaternion, SkinnedMesh, Vector3, type Material, type Texture, type WebGPURenderer,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
@@ -11,7 +11,8 @@ import { OutlineMaterial, wantsOutline } from '../tsl/materials/outlineMaterial'
 import { LAYER } from '../tsl/pipeline/AnimePipeline';
 import { classify, type MatKind } from './classifier';
 import { solveHeadBasis, type HeadFrame } from './headAxis';
-import { createOutlineGeometry } from './smoothNormal';
+import { bindKey, groupBy, mergeable, mergeSkinned } from './mergeParts';
+import { SMOOTH_NORMAL, createOutlineGeometry } from './smoothNormal';
 import { medianAlbedo } from './textureReader';
 
 /** 自动分类不可靠的模型在这里显式覆写：mesh 名/材质名 正则 → kind */
@@ -68,7 +69,52 @@ export async function loadCharacter(url: string, shared: SharedTextures, rendere
 
   const parts = found.map(({ mesh, maps, kind }) =>
     setupPart(mesh, maps, kind, shared, atlasUsers.some((a) => a.mesh === mesh) ? skinReference : undefined));
+  mergeDraws(parts, found.map((f) => f.maps));
   return { vrm, root: vrm.scene, parts, head: calibrateHead(vrm, headBone, parts) };
+}
+
+/**
+ * 降低 DrawCall：阴影只需要几何，不透明部件合成一个投影体；描边按“同贴图同参数”合批。
+ * 主材质不合并（每件的贴图与 PBR 参数不同）。
+ */
+function mergeDraws(parts: CharacterPart[], maps: SourceMaps[]) {
+  const skinned = (p: CharacterPart) => p.mesh as SkinnedMesh, mat = (p: CharacterPart) => p.mesh.material as Material;
+
+  const casters = parts.filter((p) => p.mesh.castShadow && mergeable(skinned(p)) && !mat(p).alphaTest);
+  for (const g of groupBy(casters, (p) => `${bindKey(skinned(p))}|${mat(p).side}`)) {
+    if (g.length < 2) continue;
+    const m = new MeshBasicNodeMaterial();
+    m.side = mat(g[0]).side;
+    const proxy = mergeSkinned(g.map(skinned), m);
+    proxy.name = 'shadow-proxy';
+    proxy.castShadow = true;
+    proxy.layers.set(LAYER.SHADOW);
+    for (const p of g) p.mesh.castShadow = false;
+    g[0].mesh.add(proxy);
+  }
+
+  const ids = new Map<unknown, number>();
+  const id = (o: unknown) => { if (!ids.has(o)) ids.set(o, ids.size); return ids.get(o); };
+  const lined = parts.map((p, i) => ({ p, m: maps[i] })).filter(({ p }) => p.outline && mergeable(p.outline as SkinnedMesh));
+  const key = ({ p, m }: (typeof lined)[number]) => {
+    const t = m.map, o = p.outline!.material as OutlineMaterial;
+    return [bindKey(p.outline as SkinnedMesh), o.batchKey, id(t?.source), t?.colorSpace, t?.channel, t?.wrapS, t?.wrapT, t?.flipY,
+      t?.matrixAutoUpdate && [...t.offset, ...t.repeat, t.rotation], m.color.toArray(), m.alphaTest ?? 0].join('|');
+  };
+  for (const g of groupBy(lined, key)) {
+    if (g.length < 2) continue;
+    const first = g[0].p.outline!;
+    const merged = mergeSkinned(g.map(({ p }) => p.outline as SkinnedMesh), first.material as Material, [['tangent', 4], [SMOOTH_NORMAL, 4]]);
+    merged.name = first.name;
+    merged.layers.mask = first.layers.mask;
+    g[0].p.mesh.add(merged);
+    for (const { p } of g) {
+      p.outline!.removeFromParent();
+      p.outline!.geometry.dispose();
+      if (p.outline !== first) (p.outline!.material as Material).dispose();
+      p.outline = merged;
+    }
+  }
 }
 
 /** 给一个网格装配材质、描边、Hair Depth 与半透明双 Pass。标定场的测试件也走这里。 */

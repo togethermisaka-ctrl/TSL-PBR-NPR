@@ -6,12 +6,13 @@ import {
   Fn, If, bloom, colorToDirection, directionToColor, emissive, floatBitsToUint, float, fxaa, int, length, luminance, mix, mrt,
   normalView, output, renderOutput, screenUV, select, smoothstep, texture, uniform, vec2, vec3, vec4, type N,
 } from '../compat';
+import { PerfMonitor, type PassName } from '../../engine/PerfMonitor';
 import { depthRim } from '../nodes/depthRim';
 import { gtTonemap } from '../nodes/gtTonemap';
 import { linearDepth } from '../nodes/space';
 import { U } from '../uniforms';
 
-export const LAYER = { OPAQUE: 0, HAIR: 1, EYE: 2, TRANSPARENT: 3 } as const;
+export const LAYER = { OPAQUE: 0, HAIR: 1, EYE: 2, TRANSPARENT: 3, SHADOW: 4 } as const;
 
 function depthTex() {
   const d = new DepthTexture(1, 1, FloatType);
@@ -37,12 +38,14 @@ export class AnimePipeline {
     bloom: uniform(1), exposure: uniform(0.9), tonemap: uniform(1, 'int'),
   };
 
+  readonly perf: PerfMonitor;
   private sceneMRT: N;
   private post: RenderPipeline;
   private resized = true;
   private size = new Vector2();
 
   constructor(private renderer: WebGPURenderer, private scene: Scene, private camera: Camera) {
+    this.perf = new PerfMonitor(renderer);
     (['output', 'normal', 'emissive'] as const).forEach((n, i) => { this.opaque.textures[i].name = n; });
     // 材质自带 mrtNode，单附件 Pass 也按名字匹配输出
     this.hair.texture.name = this.eye.texture.name = this.transparent.texture.name = 'output';
@@ -115,31 +118,31 @@ export class AnimePipeline {
 
   render() {
     this.renderScene();
-    this.post.render();
+    this.perf.mark('post', () => this.post.render());
   }
 
   /** 只跑几何 Pass（测试读回 HDR 缓冲时不需要后处理） */
   renderScene() {
     const { renderer: r, scene, camera } = this;
     const layers = camera.layers.mask;
-    const pass = (rt: RenderTarget, layer: number) => { camera.layers.set(layer); r.setRenderTarget(rt); r.render(scene, camera); };
+    const pass = (name: PassName, rt: RenderTarget, layer: number) => { camera.layers.set(layer); r.setRenderTarget(rt); this.perf.mark(name, () => r.render(scene, camera)); };
+    this.perf.begin();
 
     if (this.resized) {
       // three 会在 RT 首次使用时插入一次清屏，连共享的 Opaque 深度一起清掉（表现为缩放后闪一帧穿透）。
-      // 在 Opaque 之前先让它发生
-      r.setRenderTarget(this.transparent);
-      r.clear();
+      // 在 Opaque 之前先让它发生。共享深度归 opaque 所有，必须由 opaque 先建到新尺寸，否则附件尺寸不一致
+      for (const rt of [this.opaque, this.transparent]) { r.setRenderTarget(rt); r.clear(); }
       this.resized = false;
     }
-    pass(this.hair, LAYER.HAIR); // 层内只有 HairDepthMaterial
-    pass(this.eye, LAYER.EYE);
+    pass('hairDepth', this.hair, LAYER.HAIR); // 层内只有 HairDepthMaterial
+    pass('eye', this.eye, LAYER.EYE);
 
     r.setMRT(this.sceneMRT);
-    pass(this.opaque, LAYER.OPAQUE);
+    pass('opaque', this.opaque, LAYER.OPAQUE);
     r.setMRT(null);
 
     r.autoClearDepth = false; // 复用 Opaque 深度
-    pass(this.transparent, LAYER.TRANSPARENT);
+    pass('transparent', this.transparent, LAYER.TRANSPARENT);
     r.autoClearDepth = true;
 
     r.setRenderTarget(null);

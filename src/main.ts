@@ -15,7 +15,7 @@ try {
   const canvas = document.createElement('canvas');
   document.body.prepend(canvas);
   const ci = flag('ci');
-  const engine = new Engine(canvas, { ci, forceWebGL: flag('forceWebGL'), lookdev: q.get('mode') === 'lookdev' });
+  const engine = new Engine(canvas, { ci, forceWebGL: flag('forceWebGL'), lookdev: q.get('mode') === 'lookdev', perf: !ci || flag('perf') });
   await engine.init();
   if (engine.isWebGPU) {
     (engine.renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => fail(new Error(`GPU 设备丢失（${i.reason}）：${i.message}`)));
@@ -23,16 +23,18 @@ try {
 
   const state = { model: q.get('model') ?? 'pixiv-sample', preset: q.get('preset') ?? 'classic' };
   await Promise.all([engine.load(`/assets/${state.model}.vrm`), engine.applyPreset(state.preset)]);
+  // ?sdf=/xx.png 换贴图，?sdf=none 强制程序化
+  const sdf = q.get('sdf');
+  if (sdf) await engine.setFaceSdf(sdf === 'none' ? null : sdf);
   engine.view('bust');
   engine.step(0);
 
   status.textContent = engine.isWebGPU ? '' : '当前浏览器不支持 WebGPU，已改用 WebGL2 渲染。';
   addEventListener('resize', () => engine.resize());
 
+  if (ci || import.meta.env.DEV) (window as any).__app = { engine, U };
   if (ci) {
-    document.getElementById('panel')!.remove();
-    // 测试自己推进帧，不跑实时循环
-    (window as any).__app = { engine, U };
+    document.getElementById('panel')!.remove(); // 测试自己推进帧，不跑实时循环
   } else {
     createPanel(engine, state, fail);
     let last = performance.now();

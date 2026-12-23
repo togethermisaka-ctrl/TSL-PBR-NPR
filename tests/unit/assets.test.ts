@@ -1,8 +1,8 @@
-import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry, Vector3 } from 'three/webgpu';
+import { BoxGeometry, BufferAttribute, BufferGeometry, DataUtils, SphereGeometry, Vector3 } from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { classify } from '../../src/assets/classifier';
 import { normalizeEnvironment } from '../../src/assets/environment';
-import { faceThreshold } from '../../src/assets/faceSdf';
+import { bakeFaceSdf, faceThreshold, importFaceSdf } from '../../src/assets/faceSdf';
 import { solveHeadBasis } from '../../src/assets/headAxis';
 import { computeSmoothNormals } from '../../src/assets/smoothNormal';
 
@@ -81,4 +81,37 @@ it('环境归一：均匀环境的平均亮度落在目标值', () => {
   const src = new Float32Array(8 * 4 * 4).fill(3);
   const { average } = normalizeEnvironment(src, 8, 4);
   expect(average.r).toBeCloseTo(0.28, 5);
+});
+
+describe('手绘 Face SDF 导入', () => {
+  const paint = (n: number, f: (u: number, v: number) => number[]) => {
+    const data = new Uint8ClampedArray(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const [r, g = r] = f((x + 0.5) / n, (y + 0.5) / n); data.set([r * 255, g * 255, g * 255, 255], (y * n + x) * 4); }
+    return { width: n, height: n, data };
+  };
+  const get = (t: ReturnType<typeof bakeFaceSdf>, u: number, v: number, c = 0) => {
+    const { data, width } = t.image as any; return DataUtils.fromHalfFloat(data[(Math.floor(v * width) * width + Math.floor(u * width)) * 4 + c]);
+  };
+  it('灰度图：左侧=光源侧、图像上方=头顶(v=1)，前后两通道相同', () => {
+    const t = importFaceSdf(paint(64, (u, y) => [0.2 + 0.6 * (1 - u) * (1 - y)]), bakeFaceSdf());
+    expect(get(t, 0.1, 0.9)).toBeCloseTo(0.2 + 0.6 * 0.9 * 0.9, 1);
+    expect(get(t, 0.9, 0.1)).toBeCloseTo(0.2, 1);
+    expect(get(t, 0.3, 0.5, 1)).toBe(get(t, 0.3, 0.5, 0));
+  });
+  it('mirror / invert / RG 双通道', () => {
+    const t = importFaceSdf(paint(64, (u) => [u]), bakeFaceSdf(), { mirror: true });
+    expect(get(t, 0.25, 0.5)).toBeCloseTo(0.75, 1);
+    importFaceSdf(paint(64, (u) => [u]), t, { invert: true });
+    expect(get(t, 0.25, 0.5)).toBeCloseTo(0.75, 1);
+    importFaceSdf(paint(64, () => [0.3, 0.7]), t);
+    expect(get(t, 0.5, 0.5, 0)).toBeCloseTo(0.3, 2);
+    expect(get(t, 0.5, 0.5, 1)).toBeCloseTo(0.7, 2);
+  });
+  it('90° 半程图：前向按 0..90° 解释，背向沿用程序化场；0° 恒全亮', () => {
+    const t = importFaceSdf(paint(64, () => [0.8]), bakeFaceSdf(), { range: 90 });
+    expect(get(t, 0.5, 0.5, 0)).toBeCloseTo(0.4, 2);
+    expect(get(t, 0.25, 0.5, 1)).toBeCloseTo(faceThreshold(0.5, 0, true), 1);
+    importFaceSdf(paint(64, () => [0]), t);
+    expect(get(t, 0.5, 0.5)).toBeGreaterThan(0.02);
+  });
 });

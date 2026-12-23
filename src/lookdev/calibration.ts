@@ -1,7 +1,7 @@
-import { Color, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, PlaneGeometry, SphereGeometry, SRGBColorSpace } from 'three/webgpu';
+import { Color, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TextureLoader } from 'three/webgpu';
 import { setupPart } from '../assets/CharacterLoader';
 import type { MatKind } from '../assets/classifier';
-import { CharacterMaterial, type SharedTextures } from '../tsl/materials/characterMaterial';
+import { CharacterMaterial, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
 
 /** X-Rite ColorChecker Classic，sRGB (D65) */
 export const MACBETH = [
@@ -10,7 +10,7 @@ export const MACBETH = [
 ];
 
 /** 标定架：左侧色卡 + 灰球 + 铬球，右侧五联材质球 */
-export function createCalibrationRig(shared: SharedTextures): Group {
+export async function createCalibrationRig(shared: SharedTextures): Promise<Group> {
   const g = new Group();
   g.name = 'calibration';
   const chart = new Group();
@@ -37,6 +37,27 @@ export function createCalibrationRig(shared: SharedTextures): Group {
   ball(0.95, 1.08, 0.17, 'stocking', '#1c1a20');
   ball(1.35, 1.08, 0.17, 'patent', '#7a1f2c');
   ball(1.15, 0.66, 0.17, 'cloth', '#f0f0f0');
+
+  // 真实画出来的发片 / 睫毛 / 蕾丝（nano banana 3 生成，来源与提示词见 tests/nano）
+  const load = async (n: string) => {
+    const t = await new TextureLoader().loadAsync(`/nano/${n}.png`);
+    t.colorSpace = SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  };
+  const [strandTex, lashTex, laceTex] = await Promise.all(['strand', 'lash', 'lace'].map(load));
+  laceTex.wrapS = laceTex.wrapT = RepeatWrapping;
+  laceTex.repeat.set(2, 1);
+  const card = (name: string, w: number, h: number, x: number, y: number, kind: MatKind, src: Partial<SourceMaps>) => {
+    const m = new Mesh(new PlaneGeometry(w, h, 4, 4), undefined);
+    m.position.set(x, y, 0);
+    m.name = name;
+    setupPart(m, { name, color: new Color('#ffffff'), side: DoubleSide, ...src }, kind, shared);
+    g.add(m);
+  };
+  card('strand-ai', 0.4, 0.5, -1.9, 0.5, 'hair', { map: strandTex, transparent: true, color: new Color('#5a86c8') });
+  card('lash-ai', 0.4, 0.1, -1.35, 0.6, 'brow', { map: lashTex, alphaTest: 0.5 });
+  card('lace-ai', 0.5, 0.25, 1.9, 0.6, 'cloth', { map: laceTex, alphaTest: 0.5 });
 
   // 半透明双 Pass 测试件：薄纱圆筒（前后壁必须都看得见）与渐隐发片
   const veil = new Mesh(new CylinderGeometry(0.16, 0.24, 0.5, 48, 8, true), undefined);
