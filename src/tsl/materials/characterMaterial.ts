@@ -1,10 +1,10 @@
-import { BackSide, Color, DoubleSide, FrontSide, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, type DataTexture, type Side, type Texture } from 'three/webgpu';
+import { BackSide, Color, DoubleSide, FrontSide, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, type DataTexture, type Side, type Texture, type Vector2 } from 'three/webgpu';
 import type { MatKind } from '../../assets/classifier';
 import {
   Fn, If, dot, emissive, float, luminance, max, metalness, min, mix, mrt, normalView, output, positionViewDirection,
   roughness, screenUV, smoothstep, step, texture, uniform, uv, vec3, vec4, directionToColor, diffuseColor, saturate, type N,
 } from '../compat';
-import { StylizedPhysicalLightingModel, dbgDiffuse, dbgSpecular, type StylizedOptions } from '../lighting/StylizedPhysicalLightingModel';
+import { StylizedPhysicalLightingModel, dbgAllDiffuse, dbgDiffuse, dbgDirectSpecular, dbgSpecular, type StylizedOptions } from '../lighting/StylizedPhysicalLightingModel';
 import { bangsShadow } from '../nodes/bangsShadow';
 import { eyeParallax } from '../nodes/eyeParallax';
 import { faceSdf } from '../nodes/faceSdf';
@@ -22,6 +22,8 @@ export interface SharedTextures {
   hairDepth: Texture;
   eyeColor: Texture;
   eyeDepth: Texture;
+  /** 不透明场景色 + 背景，带 mip，供透射采样 */
+  backdrop: Texture;
 }
 
 /** 从任意源材质（MToon / Standard）抽取的最小贴图集 */
@@ -30,6 +32,13 @@ export interface SourceMaps {
   color: Color;
   map?: Texture | null;
   normalMap?: Texture | null;
+  /** GLTFLoader 对没有切线的网格用 y=-1 翻转绿通道，丢掉它凹凸会反 */
+  normalScale?: Vector2;
+  /** 只作用于间接光（glTF 规定），不压直接光高光 */
+  aoMap?: Texture | null;
+  aoMapIntensity?: number;
+  /** 源材质声明的 KHR 扩展参数，原样交给 MeshPhysicalNodeMaterial */
+  physical?: PhysicalParams;
   roughnessMap?: Texture | null;
   metalnessMap?: Texture | null;
   emissiveMap?: Texture | null;
@@ -41,6 +50,16 @@ export interface SourceMaps {
   opacity?: number;
   side?: Side;
 }
+
+/** 清漆 / 绒面 / 各向异性 / 透射 / IOR / 高光扩展的属性名，与 MeshPhysicalMaterial 一致 */
+export const PHYSICAL_KEYS = [
+  'clearcoat', 'clearcoatMap', 'clearcoatRoughness', 'clearcoatRoughnessMap', 'clearcoatNormalMap', 'clearcoatNormalScale',
+  'sheen', 'sheenColor', 'sheenColorMap', 'sheenRoughness', 'sheenRoughnessMap',
+  'anisotropy', 'anisotropyRotation', 'anisotropyMap',
+  'transmission', 'transmissionMap', 'ior', 'thickness', 'thicknessMap', 'attenuationColor', 'attenuationDistance',
+  'specularIntensity', 'specularIntensityMap', 'specularColor', 'specularColorMap',
+] as const;
+export type PhysicalParams = Partial<Pick<MeshPhysicalNodeMaterial, (typeof PHYSICAL_KEYS)[number]>>;
 
 interface KindParams {
   id: number; row: RampRow; rough: number; metal: number; specular?: number; ibl?: number;
@@ -125,9 +144,21 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     this.metalness = src.metalness ?? k.metal;
     this.roughnessMap = src.roughnessMap ?? null;
     this.metalnessMap = src.metalnessMap ?? null;
-    if (src.normalMap && kind !== 'face' && kind !== 'skin') this.normalMap = src.normalMap;
+    if (src.normalMap && kind !== 'face' && kind !== 'skin') {
+      this.normalMap = src.normalMap;
+      if (src.normalScale) this.normalScale.copy(src.normalScale);
+    }
+    this.aoMap = src.aoMap ?? null;
+    this.aoMapIntensity = src.aoMapIntensity ?? 1;
     if (k.sheen) { this.sheen = k.sheen; this.sheenRoughness = 0.5; this.sheenColor.set('#d8dcf0'); }
     if (k.clearcoat) { this.clearcoat = k.clearcoat; this.clearcoatRoughness = 0.08; }
+    // 源材质明确声明的扩展参数优先于材质类默认值
+    const p = src.physical ?? {};
+    const ownCoat = (p.clearcoat ?? 0) > 0, ownSheen = (p.sheen ?? 0) > 0, glass = (p.transmission ?? 0) > 0;
+    for (const key of PHYSICAL_KEYS) {
+      if (key.startsWith('clearcoat') && !ownCoat || key.startsWith('sheen') && !ownSheen) continue;
+      if (p[key] !== undefined) (this as any)[key] = p[key];
+    }
 
     // ── 自发光：Bloom 的唯一来源，只有源贴图声明或眼部高光可写 ──
     if (kind === 'eyeHighlight') self.emissiveNode = albedo.mul(tex.a).mul(0.8);
@@ -140,7 +171,8 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     // ── 光照 ──
     const toSkin = (v: number | undefined, sk: number): N => (skin ? mix(float(v ?? 1), float(sk), skin) : v === undefined ? undefined : float(v));
     this.stylized = {
-      clearcoat: !!k.clearcoat, sheen: !!k.sheen, ramp: shared.ramp, row: k.row, coatGain: k.clearcoat ? 3 : undefined,
+      clearcoat: !!k.clearcoat || ownCoat, sheen: !!k.sheen || ownSheen, anisotropy: (p.anisotropy ?? 0) > 0, ramp: shared.ramp, row: k.row,
+      coatF0: k.clearcoat && !ownCoat ? 0.12 : undefined, backdrop: glass ? shared.backdrop : undefined,
       specular: toSkin(k.specular, SKIN.specular), iblSpecular: toSkin(k.ibl, SKIN.ibl),
     };
     if (skin) {
@@ -153,12 +185,12 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
     if (kind === 'cloth') this.stylized.diffuseMod = skin ? mix(float(0.85), float(1), skin) : float(0.85); // 纤维自遮挡
     // 掠射边：布料是中性绒光（深色布上要收敛，否则像落灰），皮肤是暖色次表面透光
     const isSkin = kind === 'face' || kind === 'skin';
-    if (k.fuzz || isSkin) {
+    if ((k.fuzz && !ownSheen) || isSkin) { // 源材质自带 sheen 时不再叠风格化绒光
       const graze = ndv.oneMinus();
       const fuzz = k.fuzz ? vec3(graze.pow(kind === 'stocking' ? 7 : 2.5).mul(k.fuzz).mul(mix(float(0.12), float(1), luminance(diffuseColor.rgb).mul(2).min(1)))) : vec3(0);
       const glow = vec3(0.9, 0.3, 0.2).mul(graze.pow(2.5)).mul(0.45);
       const edge: N = isSkin ? glow : skin ? mix(fuzz, glow, skin) : fuzz;
-      this.stylized.extraSpecular = (_L, c, lit) => c.mul(edge).mul(lit.mul(0.7).add(0.3));
+      this.stylized.extraSpecular = (_L, c, lit, visible) => c.mul(edge).mul(lit.mul(0.7).add(0.3)).mul(visible); // 投影里归零
     }
 
     let sdfView: N = null;
@@ -185,7 +217,7 @@ export class CharacterMaterial extends MeshPhysicalNodeMaterial {
       If(isDebug(1), () => { c.rgb.assign(diffuseColor.rgb); });
       If(isDebug(4), () => { c.rgb.assign(vec3(1, roughness, metalness)); });
       If(isDebug(5), () => { c.rgb.assign(sdfView ?? vec3(0.02)); });
-      If(isDebug(9), () => { c.rgb.assign(mix(dbgDiffuse, dbgSpecular, float(U.debugAlt))); });
+      If(isDebug(9), () => { c.rgb.assign(U.debugAlt.equal(0).select(dbgDiffuse, U.debugAlt.equal(1).select(dbgSpecular, U.debugAlt.equal(2).select(dbgAllDiffuse, dbgDirectSpecular)))); });
       If(isDebug(11), () => { c.rgb.assign(skin ? mix(idColor(k.id), idColor(KINDS.skin.id), skin) : idColor(k.id)); });
       return c;
     })();

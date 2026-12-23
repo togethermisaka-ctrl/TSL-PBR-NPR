@@ -1,6 +1,6 @@
 import type { WebGPURenderer } from 'three/webgpu';
 
-export const PASSES = ['hairDepth', 'eye', 'opaque', 'transparent', 'post'] as const;
+export const PASSES = ['hairDepth', 'eye', 'opaque', 'backdrop', 'transparent', 'post'] as const;
 export type PassName = (typeof PASSES)[number];
 export interface PerfSample {
   /** 毫秒；undefined = 浏览器或后端不提供时间戳 */

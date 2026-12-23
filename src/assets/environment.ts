@@ -19,6 +19,16 @@ export async function loadEnvironment(url: string): Promise<{ texture: DataTextu
   return { texture: tex, average };
 }
 
+/** 四面八方等亮的环境（白炉测试）：反照率 1 的材质应与背景等亮 */
+export function uniformEnvironment(radiance: number): { texture: DataTexture; average: Color } {
+  const h = DataUtils.toHalfFloat(radiance), one = DataUtils.toHalfFloat(1), w = 64;
+  const data = new Uint16Array(w * (w / 2) * 4).map((_, i) => (i % 4 === 3 ? one : h));
+  const texture = new DataTexture(data as any, w, w / 2, undefined, HalfFloatType);
+  texture.mapping = EquirectangularReflectionMapping;
+  texture.needsUpdate = true;
+  return { texture, average: new Color(radiance, radiance, radiance) };
+}
+
 export function normalizeEnvironment(src: Float32Array, w: number, h: number) {
   const sum = [0, 0, 0];
   let weight = 0;
