@@ -7,6 +7,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils.kdtree import KDTree
 
 folder = Path(os.environ["QA_DIR"]).resolve()
 scene_file = folder / "Firefly-study.blend"
@@ -41,6 +42,51 @@ def group_inputs(mat, tree_name):
     return out
 
 
+def evaluated_hulls():
+    """World-space vertices of the hull each Outlines modifier instances."""
+    found = {}
+    for inst in bpy.context.evaluated_depsgraph_get().object_instances:
+        if not (inst.is_instance and inst.object.type == "MESH" and inst.parent):
+            continue
+        # The surface is instanced too; only the hull carries outline materials.
+        mats = inst.object.data.materials
+        if any(mat and mat.name.endswith(" Outlines") for mat in mats):
+            m = np.array(inst.matrix_world)
+            v = np.array([x.co[:] for x in inst.object.data.vertices])
+            if inst.parent.name in found:
+                raise ValueError("Two hulls on " + inst.parent.name)
+            found[inst.parent.name] = v @ m[:3, :3].T + m[:3, 3]
+    return found
+
+
+def hull_offsets(world, hull):
+    """Hull vertex minus source vertex, for every source vertex.
+
+    The hull is made after Merge by Distance (0.1 mm). Merged vertices keep the
+    order of their first source vertex, so group the same way and pair by index.
+    """
+    parent = np.arange(len(world))
+
+    def root(i):
+        while parent[i] != i:
+            i = parent[i]
+        return i
+
+    tree = KDTree(len(world))
+    for i, p in enumerate(world):
+        tree.insert(p, i)
+    tree.balance()
+    for i, p in enumerate(world):
+        for _, j, _ in tree.find_range(p, 1e-4):
+            a, b = root(i), root(j)
+            parent[max(a, b)] = min(a, b)
+    first, group = np.unique([root(i) for i in range(len(world))], return_inverse=True)
+    if len(first) != len(hull):
+        raise ValueError(f"Hull has {len(hull)} vertices, expected {len(first)}")
+    return hull[group] - world
+
+
+hulls = evaluated_hulls()
 for name in ("Face", "Hair", "Body"):
     obj = scene.objects[name]
     (outline,) = [m for m in obj.modifiers if m.type == "NODES"]
@@ -76,6 +122,10 @@ for name in ("Face", "Hair", "Body"):
     if col.domain != "CORNER":
         raise ValueError(name + " Col domain")
     attrs["color"] = np.array([c.color[:] for c in col.data])
+    offset = hull_offsets(vertex @ matrix[:3, :3].T + matrix[:3, 3], hulls[name])
+    if np.linalg.norm(offset, axis=1).max() > thickness * 0.01 + 2e-4:
+        raise ValueError(name + " hull does not pair with its surface")
+    attrs["outlineOffset"] = (offset @ basis.T)[ids]
     for i, mat in enumerate(mesh.materials):
         corners = np.array(
             [t.loops[:] for t in mesh.loop_triangles if t.material_index == i]
@@ -99,7 +149,6 @@ for name in ("Face", "Hair", "Body"):
                 outline=group_inputs(
                     bpy.data.materials[mat.name + " Outlines"], "Star Rail Outlines"
                 ),
-                outline_width=thickness * 0.01,
                 attributes=[[k, v.shape[1]] for k, v in attrs.items()],
                 textures={
                     n.label: n.image.name

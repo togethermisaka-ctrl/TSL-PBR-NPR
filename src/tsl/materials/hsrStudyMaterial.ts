@@ -1,5 +1,5 @@
 import {
-  AddEquation, BackSide, CustomBlending, DoubleSide, MeshBasicNodeMaterial, OneFactor, SrcColorFactor, Vector4, ZeroFactor, type Texture,
+  AddEquation, BackSide, CustomBlending, DoubleSide, LessDepth, MeshBasicNodeMaterial, OneFactor, SrcColorFactor, Vector4, ZeroFactor, type Texture,
 } from 'three/webgpu';
 import {
   attribute, clamp, dot, faceDirection, float, floor, frontFacing, max, min, mix, mrt, normalize, output, pow, saturate,
@@ -120,15 +120,15 @@ export class HsrEyeShadowMaterial extends Study {
   }
 }
 
-/** 反向外扩壳：世界空间固定宽度 × 顶点色 A，颜色按 LightMap.A 分区 */
+/** 反向外扩壳：位移由导出清单给出（Blender 几何节点的实际结果，焊接后法线 × 宽度 × 顶点色 A），颜色按 LightMap.A 分区 */
 export class HsrOutlineMaterial extends Study {
-  constructor(p: HsrParams, width: number, lightMap?: Texture) {
+  constructor(p: HsrParams, lightMap?: Texture) {
     super();
     this.side = BackSide;
+    this.depthFunc = LessDepth; // 宽度为 0 处壳与表面重合，深度相等时保留表面
     const colors = Array.from({ length: 8 }, (_, i) => p[`Outline Color ${i}`] as number[]);
     const reg = lightMap ? region(bicubic(lightMap, uv(0)).a) : float(0);
     setup(this, pickColor(colors, reg));
-    const hull = attribute('outlineDir', 'vec4');
-    (this as any).positionNode = positionLocal.add(hull.xyz.mul(hull.w).mul(width));
+    (this as any).positionNode = positionLocal.add(attribute('outlineOffset', 'vec3'));
   }
 }

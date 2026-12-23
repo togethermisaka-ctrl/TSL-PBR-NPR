@@ -12,7 +12,7 @@ import type { SourceMaps } from '../../src/tsl/materials/characterMaterial';
 import { HsrEyeShadowMaterial, HsrFaceMaterial, HsrOutlineMaterial, HsrSurfaceMaterial } from '../../src/tsl/materials/hsrStudyMaterial';
 import { LAYER } from '../../src/tsl/pipeline/AnimePipeline';
 import { U } from '../../src/tsl/uniforms';
-import { cameraFor, loadStudy, outlineDirections } from './blender-study.mjs';
+import { cameraFor, loadStudy } from './blender-study.mjs';
 
 export type Impl = 'ours' | 'hsr';
 export interface Stage { face: Impl; hair: Impl; body: Impl; outline: Impl; post: Impl; faceView?: 'final' | 'lit' | 'field'; ids?: boolean }
@@ -28,7 +28,6 @@ const SS = 4; // 参考后处理的每轴超采样
 
 export async function mountStudy(engine: Engine, base: string) {
   const { manifest, parts } = await loadStudy(new URL(base, location.origin));
-  outlineDirections(parts);
   const tex = new Map<string, THREE.Texture>();
   await Promise.all(Object.entries<any>(manifest.images).map(async ([name, info]) => {
     const blob = await (await fetch(new URL(name, new URL(base, location.origin)))).blob();
@@ -100,7 +99,7 @@ export async function mountStudy(engine: Engine, base: string) {
       const m = maps[module], mesh = new THREE.Mesh(p.geometry);
       mesh.name = p.material;
       const hull = () => {
-        const o = new THREE.Mesh(p.geometry, new HsrOutlineMaterial(p.outline, p.outline_width, (m as any).lightMap));
+        const o = new THREE.Mesh(p.geometry, new HsrOutlineMaterial(p.outline, (m as any).lightMap));
         o.frustumCulled = false;
         return o;
       };
