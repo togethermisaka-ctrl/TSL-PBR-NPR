@@ -24,13 +24,13 @@ for model in ['pixiv-sample', 'seed-san']:
     ids = np.array(json.loads((OUT / f'{model}_bust.json').read_text())).reshape(256, 256)
     face = np.array(json.loads((OUT / f'{model}_face.json').read_text())).reshape(256, 256) == 1
     print(model)
-    for who in ['mtoon', 'ours']:
+    for who in ['mtoon', 'mtoon-matched', 'ours']:
         e = [lab(load(f'{model}_env_{n}_{who}')) for n in ENVS]
         d = sum(np.linalg.norm(e[i] - e[j], axis=-1) for i, j in [(0, 1), (1, 2), (0, 2)]) / 3
         env = ' '.join(f'{n}={d[ids == i].mean():.1f}' for i, n in KIND.items() if (ids == i).sum() > 150)
         cloth = load(f'{model}_white_{who}')[ids == 8] >= .996
         t = np.array([luma(load(f'{model}_t_{a:03d}_{who}'))[face].mean() for a in range(0, 360, 15)])
-        print(f'  {who:5} 换环境 ΔE76: {env} | 强光布料过曝: 三通道 {cloth.all(-1).mean():.0%} 任一通道 {cloth.any(-1).mean():.0%}'
+        print(f'  {who:13} 换环境 ΔE76: {env} | 强光布料过曝: 三通道 {cloth.all(-1).mean():.0%} 任一通道 {cloth.any(-1).mean():.0%}'
               f' | 转光脸部最大跳变/15° {np.abs(np.roll(t, -1) - t).max():.3f} 范围 {t.min():.3f}~{t.max():.3f}')
     sheet = Image.new('RGB', (256 * len(SHOTS), 512))
     for i, n in enumerate(SHOTS):
