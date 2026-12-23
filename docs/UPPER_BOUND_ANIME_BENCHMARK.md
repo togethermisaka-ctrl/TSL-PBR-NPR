@@ -1,8 +1,8 @@
-# 上界二游角色视觉基准：Blender EEVEE PBR-NPR vs TSL-PBR-NPR（原神 & 鸣潮）
+# 上界二游角色视觉基准：Blender 社区着色器（`lvoxx/LSCherry`）vs TSL-PBR-NPR（原神 & 鸣潮）
 
-> **核心原则**：下界（MToon）仅保留作 CI 防倒退底线；100% 视觉 QA 与优化目标锚定 **Blender EEVEE 二游 PBR-NPR 上界** 与商业二游实机画质。
+> **核心原则**：下界（MToon）仅保留作 CI 防倒退底线；100% 视觉 QA 与优化目标锚定 **Blender 社区二游 PBR-NPR 上界（`lvoxx/LSCherry` `LS Cherry.blend` 原生节点组）** 与商业二游实机画质。
 
-![Blender EEVEE PBR-NPR 上界 vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./images/anime_blender_vs_tsl.png)
+![Blender 社区着色器 LSCherry vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./images/anime_blender_vs_tsl.png)
 
 ---
 

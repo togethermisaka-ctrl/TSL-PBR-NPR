@@ -15,11 +15,11 @@
 > [!WARNING]
 > **铁律（已写入 `CLAUDE.md` 与 `BENCHMARK.md`）**：**下界（MToon）不再作为优化目标**，仅保留为 CI 防倒退底线。本项目 100% 的视觉 QA 与迭代精力只对标**上界——Blender 社区次世代二游 PBR-NPR 渲染与商业二游实机画质**。以下对比图常驻首页，**时刻警醒当前渲染与行业天花板的真实差距**。
 
-### 1. 同模型硬碰硬：原神 · 芙宁娜 & 鸣潮 · 守岸人（Blender EEVEE PBR-NPR 上界 vs TSL-PBR-NPR WebGPU）
+### 1. 同模型硬碰硬：原神 · 芙宁娜 & 鸣潮 · 守岸人（Blender 社区着色器 `lvoxx/LSCherry` vs TSL-PBR-NPR WebGPU）
 
-![Blender EEVEE PBR-NPR 上界 vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
+![Blender 社区着色器 LSCherry vs TSL-PBR-NPR WebGPU — 原神芙宁娜 & 鸣潮守岸人](./docs/images/anime_blender_vs_tsl.png)
 
-> *说明：同一套角色网格与贴图（原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库），同机位（半身 / 全身）、同主光方位（`Az=45°, El=25°`）。Blender 侧使用 **EEVEE Next + Standard 色彩管理 + 二游三段 Cel Ramp / SSS 血色带 / GGX 高光 / Fresnel 边缘光 / Solidify 反面靛蓝描边** 渲染。一眼可见差距：TSL-PBR-NPR 当前整体偏黄偏暗、皮肤缺少通透粉嫩感、头发发丝发灰缺乏冷色层次、内轮廓与发丝描边发黑脏乱且伴随蚁咬断线。*
+> *说明：同一套角色网格与贴图（原始资产仅存放在私有 Google Drive `tsl-benchmark/assets/models/`，不入公开 Git 仓库），同机位（半身 / 全身）、同主光方位（`Az=45°, El=25°`）。Blender 侧直接挂载开源社区着色器 [**`lvoxx/LSCherry`**](https://github.com/lvoxx/LSCherry)（GPL-3.0，`LS Cherry.blend` 原生 `lscherry.core.ReflectiveToon` + `lscherry.core.Outline` 节点组，未混入任何本仓库代码）。一眼可见差距：TSL-PBR-NPR 当前整体偏黄扁平、缺乏 `LSCherry` 的冷色环境融合与丝绸/发丝镜面高光层次，内轮廓与发丝描边黑脏且伴随蚁咬断线。*
 
 ### 2. 社区二游着色器上界（EEVEE / Cycles ToonRay）vs 当前 TSL-PBR-NPR Golden
 
