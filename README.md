@@ -38,6 +38,7 @@ URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|
 | PBR 底座 PBR-01~08：能量守恒、镜像法线、AO、清漆、绒面、各向异性、透射、投影耦合（`npm run test:gpu -- pbr`） | ✅ |
 | DrawCall ≤ 60 / 角色（含阴影与后处理） | ✅ 51 / 52 / 56 |
 | NVIDIA FLIP 基线（27 视图，LT-01~08、PBR 资产 + WebGL2）、GitHub Actions | ✅ |
+| 上下界基准：下界（three-vrm MToon，`npm run bench:lower`）已实测；上界（二游实机画面）待素材，方法见 [BENCHMARK.md](./BENCHMARK.md) | ⬜ |
 | 真机帧率与 GPU 预算（VERIFICATION 5.2） | ⬜ 只有软件渲染环境，待真机测 |
 | AI 贴图（nano banana 3）| 实测结论见 [tests/nano](./tests/nano/README.md)；发梢、睫毛、蕾丝测试件与两张 SDF 已接入 |
 

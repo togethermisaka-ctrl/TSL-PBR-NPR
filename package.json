@@ -11,7 +11,8 @@
     "compress": "node scripts/compress-assets.mjs",
     "test": "vitest run",
     "test:gpu": "node tests/gpu/run.mjs",
-    "test:visual": "node tests/visual/run.mjs"
+    "test:visual": "node tests/visual/run.mjs",
+    "bench:lower": "node tests/bench/run.mjs"
   },
   "dependencies": {
     "@pixiv/three-vrm": "3.7.0",
