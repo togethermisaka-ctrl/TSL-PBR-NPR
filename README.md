@@ -5,6 +5,41 @@
 > - **Agent 开工总装与排雷规格**：[PREFLIGHT.md](./PREFLIGHT.md)（2026 锁死依赖与 TSL 排雷、零日历排期的 Wave 0–4 DAG、资产/平滑法线/KTX2+Meshopt、5-Pass 透明与 MRT 防崩、去透视与零滞后物理）
 > - **验收与验证圣经**：[VERIFICATION.md](./VERIFICATION.md)（8 项真假 PBR-NPR 试金石测试、LookDev 标定场、12 项 Debug View、Playwright + NVIDIA FLIP 视觉回归、WebGPU 性能预算与 M0→M5 门禁）
 
+## 快速开始与实现状态
+
+```bash
+npm install
+npm run assets     # 下载测试角色与 HDRI 到 public/assets（约 30 MB，不入库）
+npm run dev        # 打开终端里显示的地址
+npm test           # 数学与资产单测
+npm run test:gpu   # 真实 WebGPU 渲染 + HDR 读回门禁（需要 playwright；可加套件名只跑一部分）
+```
+
+URL 参数：`?mode=lookdev`（标定场）、`?model=seed-san`、`?preset=noon|classic|rim|back|neon`、`?forceWebGL=1`。
+
+| 模块 | 状态 |
+| :--- | :--- |
+| 工程地基、`compat.ts` 隔离层、多 Pass 物理分离管线、WebGL2 降级 | ✅ |
+| Stylized PBR（GGX / Sheen / Clearcoat / 暗部保底 / GI 均一化） | ✅ |
+| Face SDF、Kajiya-Kay、刘海投影、透视刘海、眼球视差焦散、描边、Depth Rim、GT Tonemap、Selective Bloom | ✅ |
+| 角色自动分类、头部轴校准、平滑法线、去透视、眨眼 / 呼吸 / 视线 / SpringBone | ✅ |
+| 5 套 TOD、标定场、12 项 Debug View、调参面板 | ✅ |
+| 2D Ramp LUT、发梢双 Pass、薄纱双 Pass、角色自阴影 | ⬜ |
+| KTX2 / Meshopt 压缩、NVIDIA FLIP 基线、真机性能预算、CI 工作流 | ⬜ |
+| 手绘 Face SDF 贴图接入（目前用程序化阈值场，正投影到任意脸） | ⬜ |
+
+**实现与下文蓝图不同的地方**（蓝图照抄会出错，以代码为准）：
+
+1. 4.3 的漫反射缺 `1/π`，且用了 `diffuseColor`；应为 `lightColor/π × diffuseContribution`，否则过曝约 3 倍、金属多出漫反射。
+2. 后处理里不能用 `cameraNear / cameraFar / cameraViewMatrix`：它们指向全屏四边形的相机，Depth Rim 会静默失效。
+3. 原语 6 的 `M_light` 在正背光时恒为 0，需按背光程度放宽。
+4. 原语 7 逐通道 GT 在 E=4 时色相最多偏 39°，达不到 VERIFICATION 4.3 的 12° 门禁；改为 90% 保色相缩放 + 10% 逐通道。
+5. 野生模型没有发丝切线，天使环改用头部球面法线推导切线。
+
+测试角色：VRM1_Constraint_Twist_Sample © 2022 pixiv Inc.；Seed-san © VirtualCast, Inc.。HDRI：Poly Haven（CC0）。
+
+---
+
 > **适用版本与目标**：基于 **Three.js r175–r183+**（`three/webgpu` + `three/tsl` + `RenderPipeline`），面向对标《鸣潮》《明日方舟：终末地》《崩坏：星穹铁道》《绝区零》视觉标准的 Web 端次世代二游角色渲染。
 >
 > **核心结论先行**：

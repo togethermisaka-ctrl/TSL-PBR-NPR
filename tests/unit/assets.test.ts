@@ -1,0 +1,84 @@
+import { BoxGeometry, BufferAttribute, BufferGeometry, SphereGeometry, Vector3 } from 'three/webgpu';
+import { describe, expect, it } from 'vitest';
+import { classify } from '../../src/assets/classifier';
+import { normalizeEnvironment } from '../../src/assets/environment';
+import { faceThreshold } from '../../src/assets/faceSdf';
+import { solveHeadBasis } from '../../src/assets/headAxis';
+import { computeSmoothNormals } from '../../src/assets/smoothNormal';
+
+function check(geo: BufferGeometry) {
+  const r = computeSmoothNormals(geo), nor = geo.getAttribute('normal'), pos = geo.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const s = new Vector3().fromArray(r.object, i * 3), n = new Vector3().fromBufferAttribute(nor, i).normalize();
+    expect(Math.abs(s.length() - 1)).toBeLessThan(1e-3);
+    expect(s.dot(n)).toBeGreaterThan(-0.2);
+    // 按 TSL 端同一公式解码
+    const t = new Vector3().fromArray(r.tangent, i * 4), b = n.clone().cross(t).multiplyScalar(r.tangent[i * 4 + 3]);
+    const [x, y, z] = r.tangentSpace.subarray(i * 4, i * 4 + 3);
+    const d = t.multiplyScalar(x).addScaledVector(b, y).addScaledVector(n, z);
+    expect(d.distanceTo(s)).toBeLessThan(1e-4);
+  }
+  return r;
+}
+
+describe('平滑法线', () => {
+  it('立方体硬边：角点收敛到对角线', () => {
+    const geo = new BoxGeometry(1, 1, 1), r = check(geo), pos = geo.getAttribute('position');
+    for (let i = 0; i < pos.count; i++) {
+      const diag = new Vector3().fromBufferAttribute(pos, i).normalize();
+      expect(new Vector3().fromArray(r.object, i * 3).distanceTo(diag)).toBeLessThan(1e-4);
+    }
+  });
+  it('球体（含极点退化三角形）', () => { check(new SphereGeometry(1, 16, 12)); });
+  it('双面薄片不归零', () => {
+    const geo = new BufferGeometry();
+    const q = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+    geo.setAttribute('position', new BufferAttribute(new Float32Array([...q, ...q]), 3));
+    geo.setAttribute('normal', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, -1, 0, 0, -1]), 3));
+    geo.setIndex([0, 1, 2, 3, 5, 4]);
+    const r = check(geo);
+    expect(r.object[2]).toBeCloseTo(1);
+    expect(r.object[11]).toBeCloseTo(-1);
+  });
+});
+
+describe('Face SDF 阈值场', () => {
+  const lit = (theta: number, back: boolean) => {
+    let n = 0;
+    for (let y = -0.9; y <= 0.9; y += 0.1) for (let x = -0.9; x <= 0.9; x += 0.1) if (faceThreshold(x, y, back) > theta) n++;
+    return n / 361;
+  };
+  it('正面全亮、背面全暗、受光面积随角度单调下降', () => {
+    expect(lit(0, false)).toBe(1);
+    expect(lit(1, true)).toBe(0);
+    for (let t = 0; t < 1; t += 0.05) expect(lit(t + 0.05, t >= 0.5)).toBeLessThanOrEqual(lit(t, t >= 0.5));
+  });
+  it('90° 时近光侧亮、远光侧暗', () => {
+    expect(faceThreshold(0.6, 0, false)).toBeGreaterThan(0.5);
+    expect(faceThreshold(-0.7, 0.3, false)).toBeLessThan(0.5);
+  });
+});
+
+describe('头部轴向', () => {
+  it.each([[1, 1], [-1, 1], [1, -1], [-1, -1]])('侧轴符号 %i / 脸朝向 %i 都得到右手系且朝向脸', (s, f) => {
+    const b = solveHeadBasis(new Vector3(s, 0.02, 0), new Vector3(0, 1, 0), new Vector3(0.1, 0, f));
+    expect(b.forward.z * f).toBeGreaterThan(0.99);
+    expect(b.right.clone().cross(b.up).dot(b.forward)).toBeCloseTo(1, 5);
+  });
+});
+
+describe('分类器', () => {
+  const base = { mesh: '', headWeight: 0, morphCount: 0, metalness: 0, transparent: false };
+  it.each([
+    ['N00_Face_00_SKIN', { headWeight: 1, morphCount: 57 }, 'face'], ['Body_00_SKIN', {}, 'skin'], ['EyeIris_00_EYE', {}, 'iris'],
+    ['EyeHighlight_00_EYE', {}, 'eyeHighlight'], ['FaceEyeline_00_FACE', {}, 'brow'], ['HairBack_00_HAIR', {}, 'hair'],
+    ['Tops_01_CLOTH', {}, 'cloth'], ['wear_metal', {}, 'metal'], ['arm_plastic', {}, 'patent'],
+    ['body_bake', { headWeight: 0.95, morphCount: 43 }, 'face'], ['unknown', {}, 'cloth'],
+  ] as const)('%s → %s', (material, o, kind) => expect(classify({ ...base, ...o, material })).toBe(kind));
+});
+
+it('环境归一：均匀环境的平均亮度落在目标值', () => {
+  const src = new Float32Array(8 * 4 * 4).fill(3);
+  const { average } = normalizeEnvironment(src, 8, 4);
+  expect(average.r).toBeCloseTo(0.28, 5);
+});

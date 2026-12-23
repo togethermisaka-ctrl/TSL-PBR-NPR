@@ -1,0 +1,5 @@
+node_modules/
+dist/
+public/assets/
+tests/gpu/out/
+*.log

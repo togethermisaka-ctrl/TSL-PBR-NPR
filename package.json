@@ -1,0 +1,28 @@
+{
+  "name": "tsl-pbr-npr",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "assets": "node scripts/fetch-assets.mjs",
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:gpu": "node tests/gpu/run.mjs"
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "3.7.0",
+    "camera-controls": "2.10.1",
+    "three": "0.186.0",
+    "tweakpane": "4.0.5"
+  },
+  "devDependencies": {
+    "@tweakpane/core": "2.0.5",
+    "@types/three": "0.186.0",
+    "@webgpu/types": "0.1.74",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "vitest": "3.2.7"
+  }
+}
