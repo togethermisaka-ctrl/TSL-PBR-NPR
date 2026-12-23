@@ -23,8 +23,28 @@ out.mkdir()
 manifest = dict(source=qa["source_sha256"], parts=[], images={}, views=qa["views"])
 # Blender +Z up to Three +Y up, preserving handedness.
 basis = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]])
+
+
+def group_inputs(mat, tree_name):
+    """Unlinked numbers on the material's shader group. Links are textures."""
+    node = next(
+        n
+        for n in mat.node_tree.nodes
+        if n.type == "GROUP" and n.node_tree and n.node_tree.name == tree_name
+    )
+    out = {}
+    for s in node.inputs:
+        if s.is_linked or not hasattr(s, "default_value"):
+            continue
+        v = s.default_value
+        out[s.name] = list(v) if hasattr(v, "__len__") else v
+    return out
+
+
 for name in ("Face", "Hair", "Body"):
     obj = scene.objects[name]
+    (outline,) = [m for m in obj.modifiers if m.type == "NODES"]
+    thickness = outline.properties.inputs.Input_7.value
     for mod in obj.modifiers:
         if mod.type == "NODES":
             if not mod.name.startswith("Outlines"):
@@ -50,6 +70,12 @@ for name in ("Face", "Hair", "Body"):
         attrs["uv" + (str(i) if i else "")] = np.array([p.uv[:] for p in layer.data])
     if "uv" not in attrs:
         raise ValueError(name)
+    # HSR 1.07 reads Col.r as shadow weight and Col.a as outline width.
+    # FloatColor access returns scene-linear values, as the shader sees them.
+    col = mesh.color_attributes["Col"]
+    if col.domain != "CORNER":
+        raise ValueError(name + " Col domain")
+    attrs["color"] = np.array([c.color[:] for c in col.data])
     for i, mat in enumerate(mesh.materials):
         corners = np.array(
             [t.loops[:] for t in mesh.loop_triangles if t.material_index == i]
@@ -69,6 +95,11 @@ for name in ("Face", "Hair", "Body"):
                 material=mat.name,
                 file=filename,
                 count=len(corners),
+                params=group_inputs(mat, "Honkai: Star Rail Shader"),
+                outline=group_inputs(
+                    bpy.data.materials[mat.name + " Outlines"], "Star Rail Outlines"
+                ),
+                outline_width=thickness * 0.01,
                 attributes=[[k, v.shape[1]] for k, v in attrs.items()],
                 textures={
                     n.label: n.image.name
