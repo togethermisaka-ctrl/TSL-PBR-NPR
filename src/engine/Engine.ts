@@ -2,7 +2,7 @@ import CameraControls from 'camera-controls';
 import { VRMUtils } from '@pixiv/three-vrm';
 import * as THREE from 'three/webgpu';
 import { Fn, float, length, mix, mrt, output, positionWorld, smoothstep, vec3, vec4 } from '../tsl/compat';
-import { loadCharacter, type Character } from '../assets/CharacterLoader';
+import { loadCharacter, type Character, type CharacterProfiles } from '../assets/CharacterLoader';
 import { loadEnvironment, uniformEnvironment } from '../assets/environment';
 import { bakeFaceSdf, decodeRaw, importFaceSdf, type FaceSdfImport } from '../assets/faceSdf';
 import { renderFaceTemplate, toPng } from '../assets/faceTemplate';
@@ -20,10 +20,7 @@ import { U } from '../tsl/uniforms';
 
 CameraControls.install({ THREE });
 
-/** 自带手绘 Face SDF 的角色；其余用程序化阈值场 */
-const FACE_SDF: Record<string, string> = { VRM1_Constraint_Twist_Sample: '/sdf/pixiv-sample.png', 'Seed-san': '/sdf/seed-san.png' };
-
-export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean; perf: boolean }
+export interface EngineOptions { ci: boolean; forceWebGL: boolean; lookdev: boolean; perf: boolean; profiles?: CharacterProfiles }
 
 export class Engine {
   readonly renderer: THREE.WebGPURenderer;
@@ -99,9 +96,9 @@ export class Engine {
 
   async load(url: string) {
     const ticket = ++this.loadTicket;
-    const c = await loadCharacter(url, this.shared, this.renderer);
+    const c = await loadCharacter(url, this.shared, this.renderer, this.opt.profiles);
     if (ticket !== this.loadTicket) return VRMUtils.deepDispose(c.root); // 期间又选了别的角色
-    await this.setFaceSdf(FACE_SDF[(c.vrm.meta as any).name] ?? null);
+    await this.setFaceSdf(c.profile.faceSdf ?? null);
     if (this.character) {
       this.scene.remove(this.character.root);
       VRMUtils.deepDispose(this.character.root);

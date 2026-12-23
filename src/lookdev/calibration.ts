@@ -1,6 +1,6 @@
 import { Color, CylinderGeometry, DataTexture, DoubleSide, Group, LinearFilter, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, TextureLoader } from 'three/webgpu';
 import { setupPart } from '../assets/CharacterLoader';
-import type { MatKind } from '../assets/classifier';
+import type { MatKind } from '../tsl/semantics';
 import { CharacterMaterial, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
 
 /** X-Rite ColorChecker Classic，sRGB (D65) */

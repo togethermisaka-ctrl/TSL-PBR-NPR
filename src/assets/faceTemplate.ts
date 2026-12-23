@@ -1,3 +1,4 @@
+import { SURFACES } from '../tsl/semantics';
 import { HalfFloatType, Matrix4, MeshBasicNodeMaterial, NoColorSpace, OrthographicCamera, RenderTarget, Vector3, DataUtils, type WebGPURenderer, type Scene } from 'three/webgpu';
 import { Fn, float, normalView, texture, uniform, uv, vec3, vec4 } from '../tsl/compat';
 import type { Character } from './CharacterLoader';
@@ -22,7 +23,8 @@ export async function renderFaceTemplate(renderer: WebGPURenderer, scene: Scene,
 
   const restore: (() => void)[] = [];
   for (const { mesh, kind } of c.parts) {
-    if (!['face', 'eye', 'iris', 'brow', 'eyeHighlight'].includes(kind)) continue;
+    const k = SURFACES[kind], isFace = k.shade === 'faceSdf';
+    if (!isFace && !k.overlay) continue;
     const old = mesh.material as any, mask = mesh.layers.mask, m = new MeshBasicNodeMaterial();
     const map = old.sourceMap;
     m.side = old.side;
@@ -32,7 +34,7 @@ export async function renderFaceTemplate(renderer: WebGPURenderer, scene: Scene,
     // 叠一点侧向明暗，让鼻梁、嘴唇的位置看得出来
     (m as any).colorNode = Fn(() => {
       const t = map ? texture(map, uv(map.channel)) : vec4(1);
-      const shade = kind === 'face' ? normalView.z.mul(0.35).add(0.65) : float(1);
+      const shade = isFace ? normalView.z.mul(0.35).add(0.65) : float(1);
       return vec4(t.rgb.mul(uniform(old.sourceColor)).mul(vec3(shade)), t.a);
     })();
     const children = mesh.children.map((o) => [o, o.visible] as const); // 描边等同位网格不参与

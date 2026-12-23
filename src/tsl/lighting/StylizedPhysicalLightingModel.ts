@@ -5,7 +5,8 @@ import {
   normalize, positionViewDirection, positionWorld, property, refract, roughness, saturate, screenSize, screenUV, select, specularColorBlended,
   specularF90, textureBicubicLevel, texture, thickness, transmission, vec2, vec3, vec4, type N,
 } from '../compat';
-import { rampLit, sampleRamp, type RampRow } from '../nodes/toonRamp';
+import { rampLit, sampleRamp } from '../nodes/toonRamp';
+import type { RampRow } from '../style';
 import { U } from '../uniforms';
 
 /** 供 Debug View 09 读取 */

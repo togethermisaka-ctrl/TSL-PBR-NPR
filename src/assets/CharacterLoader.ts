@@ -6,26 +6,35 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { MToonMaterialLoaderPlugin, VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import { MToonNodeMaterial } from '@pixiv/three-vrm/nodes';
-import { CharacterMaterial, HairDepthMaterial, PHYSICAL_KEYS, receivesShadow, type MaterialOptions, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
-import { OutlineMaterial, wantsOutline } from '../tsl/materials/outlineMaterial';
+import { CharacterMaterial, HairDepthMaterial, PHYSICAL_KEYS, type MaterialOptions, type SharedTextures, type SourceMaps } from '../tsl/materials/characterMaterial';
+import { OutlineMaterial } from '../tsl/materials/outlineMaterial';
 import { LAYER } from '../tsl/pipeline/AnimePipeline';
-import { classify, type MatKind } from './classifier';
+import { SMOOTH_NORMAL, SURFACES, type MatKind } from '../tsl/semantics';
+import { classify } from './classifier';
 import { solveHeadBasis, type HeadFrame } from './headAxis';
 import { bindKey, groupBy, mergeable, mergeSkinned } from './mergeParts';
-import { SMOOTH_NORMAL, createOutlineGeometry } from './smoothNormal';
+import { createOutlineGeometry } from './smoothNormal';
 import { medianAlbedo } from './textureReader';
 
-/** 自动分类不可靠的模型在这里显式覆写：mesh 名/材质名 正则 → kind */
-const MANIFEST: Record<string, [RegExp, MatKind][]> = {
-  'Seed-san': [[/\/hair$/, 'hair'], [/head.*\/body_bake$/, 'face'], [/\/arm_mat$/, 'metal']],
-};
+/**
+ * 单个角色的装配数据，由应用层传入。只允许声明「这块网格是什么材质」和「脸部阴影图在哪」，
+ * 不允许带着色参数：画面差异只能来自模型本身，不能来自给某个角色开的特例。
+ */
+export interface CharacterProfile {
+  /** 命名不规范的模型：网格路径正则 → 材质语义 */
+  kinds?: [RegExp, MatKind][];
+  /** 手绘 Face SDF；缺省用程序化阈值场 */
+  faceSdf?: string;
+}
+/** 键为 VRM meta 里的模型名 */
+export type CharacterProfiles = Record<string, CharacterProfile>;
 
 export interface CharacterPart { mesh: Mesh; outline?: Mesh; kind: MatKind }
-export interface Character { vrm: VRM; root: Object3D; parts: CharacterPart[]; head: HeadFrame }
+export interface Character { vrm: VRM; root: Object3D; parts: CharacterPart[]; head: HeadFrame; profile: CharacterProfile }
 
 let ktx2: KTX2Loader | undefined;
 
-export async function loadCharacter(url: string, shared: SharedTextures, renderer: WebGPURenderer): Promise<Character> {
+export async function loadCharacter(url: string, shared: SharedTextures, renderer: WebGPURenderer, profiles: CharacterProfiles = {}): Promise<Character> {
   // detectSupport 必须在 renderer.init() 之后
   ktx2 ??= new KTX2Loader().setTranscoderPath('/libs/basis/').detectSupport(renderer as any);
   const loader = new GLTFLoader().setKTX2Loader(ktx2).setMeshoptDecoder(MeshoptDecoder);
@@ -43,7 +52,7 @@ export async function loadCharacter(url: string, shared: SharedTextures, rendere
   const headBones = new Set<Object3D>();
   headBone.traverse((o) => { headBones.add(o); });
 
-  const manifest = MANIFEST[(vrm.meta as any).name ?? (vrm.meta as any).title] ?? [];
+  const profile = profiles[(vrm.meta as any).name ?? (vrm.meta as any).title] ?? {};
   const meshes: Mesh[] = [];
   vrm.scene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
 
@@ -53,7 +62,7 @@ export async function loadCharacter(url: string, shared: SharedTextures, rendere
     if (Array.isArray(mesh.material)) mesh.geometry.clearGroups();
     const maps = extractMaps(src);
     const path = `${mesh.parent?.name}/${mesh.name}/${src.name.replace(/ \(Instance\)$/, '')}`;
-    const kind = manifest.find(([re]) => re.test(path))?.[1] ?? classify({
+    const kind = profile.kinds?.find(([re]) => re.test(path))?.[1] ?? classify({
       material: src.name, mesh: `${mesh.parent?.name} ${mesh.name}`,
       headWeight: headWeight(mesh, headBones), morphCount: mesh.geometry.morphAttributes.position?.length ?? 0,
       metalness: maps.metalness ?? 0, transparent: !!maps.transparent,
@@ -62,15 +71,15 @@ export async function loadCharacter(url: string, shared: SharedTextures, rendere
   });
 
   // 图集材质（脖子、手和衣服画在同一张贴图上）：以脸的实际肤色为参考做逐像素判定
-  const face = found.filter((f) => f.kind === 'face' && f.maps.map && f.mesh.geometry.getAttribute('uv'))
+  const face = found.filter((f) => SURFACES[f.kind].shade === 'faceSdf' && f.maps.map && f.mesh.geometry.getAttribute('uv'))
     .sort((a, b) => b.mesh.geometry.getAttribute('position').count - a.mesh.geometry.getAttribute('position').count)[0];
-  const atlasUsers = found.filter((f) => f.kind === 'cloth' && face && f.maps.map?.source === face.maps.map!.source);
+  const atlasUsers = found.filter((f) => SURFACES[f.kind].mayContainSkin && face && f.maps.map?.source === face.maps.map!.source);
   const skinReference = atlasUsers.length ? await medianAlbedo(renderer, face.maps.map!, face.mesh.geometry) : undefined;
 
   const parts = found.map(({ mesh, maps, kind }) =>
     setupPart(mesh, maps, kind, shared, atlasUsers.some((a) => a.mesh === mesh) ? skinReference : undefined));
   mergeDraws(parts, found.map((f) => f.maps));
-  return { vrm, root: vrm.scene, parts, head: calibrateHead(vrm, headBone, parts) };
+  return { vrm, root: vrm.scene, parts, head: calibrateHead(vrm, headBone, parts), profile };
 }
 
 /**
@@ -119,33 +128,33 @@ function mergeDraws(parts: CharacterPart[], maps: SourceMaps[]) {
 
 /** 给一个网格装配材质、描边、Hair Depth 与半透明双 Pass。标定场的测试件也走这里。 */
 export function setupPart(mesh: Mesh, maps: SourceMaps, kind: MatKind, shared: SharedTextures, skinReference?: Color): CharacterPart {
-  const part: CharacterPart = { mesh, kind };
+  const part: CharacterPart = { mesh, kind }, k = SURFACES[kind];
   if ((maps.physical?.anisotropy ?? 0) > 0) ensureTangents(mesh);
   const make = (o: MaterialOptions = {}) => new CharacterMaterial(kind, maps, shared, { skinReference, ...o });
   const glass = (maps.physical?.transmission ?? 0) > 0; // 透射：颜色里已含背景，走半透明 Pass 但照常写深度
-  mesh.castShadow = !glass && (!maps.transparent || kind === 'hair');
-  mesh.receiveShadow = receivesShadow(kind);
+  mesh.castShadow = !glass && (!maps.transparent || k.blend === 'tips');
+  mesh.receiveShadow = !!k.shadowMap;
   mesh.frustumCulled = false;
 
-  if (kind === 'hair' && maps.transparent) {
+  if (k.blend === 'tips' && maps.transparent) {
     // 发梢：实心部分写深度进 Opaque，柔边在 Transparent 里混合
     mesh.material = make({ pass: 'prepass' });
     sibling(mesh, mesh.geometry, make({ pass: 'blend' }), 'blend', LAYER.TRANSPARENT);
-  } else if (kind === 'veil' && maps.transparent) {
+  } else if (k.blend === 'sheet' && maps.transparent) {
     // 薄纱：背面先、正面后；单 Pass DoubleSide 的混合顺序取决于三角形顺序
     mesh.material = make({ pass: 'back' });
     mesh.layers.set(LAYER.TRANSPARENT);
     mesh.renderOrder = 100;
     sibling(mesh, mesh.geometry, make({ pass: 'front' }), 'front', LAYER.TRANSPARENT).renderOrder = 101;
   } else {
-    mesh.material = make({ hasIris: kind === 'iris' && writeIrisAttribute(mesh.geometry) });
+    mesh.material = make({ hasIris: !!k.parallax && writeIrisAttribute(mesh.geometry) });
     if (maps.transparent || glass) mesh.layers.set(LAYER.TRANSPARENT);
   }
 
-  if (kind === 'hair') sibling(mesh, mesh.geometry, new HairDepthMaterial(maps), 'depth', LAYER.HAIR);
+  if (k.veilsFace) sibling(mesh, mesh.geometry, new HairDepthMaterial(maps), 'depth', LAYER.HAIR);
   if (!maps.transparent && !glass) {
-    if (['iris', 'eye', 'eyeHighlight', 'brow'].includes(kind)) mesh.layers.enable(LAYER.EYE);
-    if (wantsOutline(kind))
+    if (k.overlay) mesh.layers.enable(LAYER.EYE);
+    if (k.outline)
       part.outline = sibling(mesh, createOutlineGeometry(mesh.geometry), new OutlineMaterial(kind, maps, shared, skinReference), 'outline', LAYER.OPAQUE);
   }
   return part;
@@ -253,7 +262,7 @@ export function writeIrisAttribute(geo: BufferGeometry): boolean {
 function calibrateHead(vrm: VRM, bone: Object3D, parts: CharacterPart[]): HeadFrame {
   const wp = (n: string) => vrm.humanoid.getRawBoneNode(n as any)?.getWorldPosition(new Vector3());
   const side = (wp('leftEye') && wp('rightEye') ? wp('leftEye')!.sub(wp('rightEye')!) : wp('leftUpperArm')!.sub(wp('rightUpperArm')!));
-  const faces = parts.filter((p) => p.kind === 'face');
+  const faces = parts.filter((p) => SURFACES[p.kind].shade === 'faceSdf');
   const headPos = bone.getWorldPosition(new Vector3());
 
   const v = new Vector3(), n = new Vector3(), avgN = new Vector3();

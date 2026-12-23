@@ -1,6 +1,6 @@
+import { SMOOTH_NORMAL } from '../tsl/semantics';
 import { BufferAttribute, BufferGeometry } from 'three/webgpu';
 
-export const SMOOTH_NORMAL = '_SMOOTH_NORMAL';
 const CLUSTER_COS = -0.17;
 
 /** 由法线构造任意稳定的正交切线（Duff et al. 2017）。 */

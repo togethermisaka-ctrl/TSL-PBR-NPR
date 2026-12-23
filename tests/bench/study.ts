@@ -4,12 +4,12 @@
  */
 import * as THREE from 'three/webgpu';
 import { Fn, Loop, exp, float, int, ivec2, max, renderOutput, screenCoordinate, textureLoad, uniform, vec2, vec3, vec4 } from 'three/tsl';
-import type { MatKind } from '../../src/assets/classifier';
+import type { MatKind } from '../../src/tsl/semantics';
 import { setupPart } from '../../src/assets/CharacterLoader';
 import { medianAlbedo } from '../../src/assets/textureReader';
 import type { Engine } from '../../src/engine/Engine';
 import type { SourceMaps } from '../../src/tsl/materials/characterMaterial';
-import { HsrEyeShadowMaterial, HsrFaceMaterial, HsrOutlineMaterial, HsrSurfaceMaterial } from '../../src/tsl/materials/hsrStudyMaterial';
+import { HsrEyeShadowMaterial, HsrFaceMaterial, HsrOutlineMaterial, HsrSurfaceMaterial } from './hsr/materials';
 import { LAYER } from '../../src/tsl/pipeline/AnimePipeline';
 import { U } from '../../src/tsl/uniforms';
 import { cameraFor, loadStudy } from './blender-study.mjs';

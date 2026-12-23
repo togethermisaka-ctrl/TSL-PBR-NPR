@@ -1,23 +1,6 @@
 import { ClampToEdgeWrapping, Color, DataTexture, DataUtils, HalfFloatType, LinearFilter, NoColorSpace, RGBAFormat } from 'three/webgpu';
 import { clamp, float, fwidth, smoothstep, texture, vec2, type N } from '../compat';
-
-/** 每行一种材质家族。脸与身体皮肤必须用同一行，这是脖子不穿帮的前提。 */
-export const RAMP_ROWS = ['skin', 'hair', 'cloth', 'hard', 'stocking', 'eye', 'neutral', 'spare'] as const;
-export type RampRow = (typeof RAMP_ROWS)[number];
-
-export interface RowSpec { shadow: string; deep: string; soft: number; bias?: number; sss?: string; sssWidth?: number }
-
-/** 手调色阶。改后重新 bakeRamp 即可，不重编译着色器 */
-export const RAMP_SPEC: Record<RampRow, RowSpec> = {
-  skin: { shadow: '#e0a294', deep: '#c98a84', soft: 0.04, sss: '#e87860', sssWidth: 0.14 },
-  hair: { shadow: '#9088b8', deep: '#7c74a4', soft: 0.04 },
-  cloth: { shadow: '#747eae', deep: '#5f689a', soft: 0.62, bias: 0.32 }, // 纤维多次散射：过渡带宽且偏向受光侧，正对光处仍到 1（不发灰）
-  hard: { shadow: '#8f98c0', deep: '#767fa8', soft: 0.03 },
-  stocking: { shadow: '#8a7f98', deep: '#6f6580', soft: 0.16 },
-  eye: { shadow: '#c8c0d8', deep: '#c8c0d8', soft: 0.9 },
-  neutral: { shadow: '#ffffff', deep: '#ffffff', soft: 0.1 },
-  spare: { shadow: '#9aa2c6', deep: '#7f87b0', soft: 0.1 },
-};
+import { RAMP_ROWS, RAMP_SPEC, type RampRow } from '../style';
 
 /** 整体微调，改后调用 bakeRamp(params, 旧纹理) 原地重烘，不触发着色器重编译 */
 export const rampParams = { softness: 1, sssStrength: 0.35, shadowDepth: 1 };

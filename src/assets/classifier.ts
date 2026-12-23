@@ -1,6 +1,4 @@
-export type MatKind =
-  | 'face' | 'skin' | 'hair' | 'iris' | 'eye' | 'eyeHighlight' | 'brow'
-  | 'cloth' | 'metal' | 'patent' | 'stocking' | 'glass' | 'veil';
+import type { MatKind } from '../tsl/semantics';
 
 export interface ClassifyInput {
   material: string;

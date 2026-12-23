@@ -1,5 +1,6 @@
 import type { Texture } from 'three/webgpu';
-import { Fn, floor, texture, textureLevel, vec2, vec4, type N } from '../compat';
+import { Fn, floor, texture, vec2, vec4, type N } from '../../../src/tsl/compat';
+import { textureLevel } from './tsl';
 
 /** 三次 B 样条采样，只取第 0 级 mip，与 Blender 图像节点的 Cubic 一致。贴图需为线性过滤。 */
 export const bicubic = (map: Texture, uvNode: N): N => Fn(() => {

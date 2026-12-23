@@ -1,11 +1,10 @@
 import { Pane } from 'tweakpane';
-import type { PassName } from '../engine/PerfMonitor';
+import type { PassName } from '../tsl/pipeline/PerfMonitor';
+import { MODELS } from '../characters';
 import type { Engine } from '../engine/Engine';
 import { PRESETS } from '../lookdev/presets';
 import { rampParams } from '../tsl/nodes/toonRamp';
 import { DEBUG_VIEWS, U } from '../tsl/uniforms';
-
-export const MODELS = { 'pixiv 示例': 'pixiv-sample', 'Seed-san': 'seed-san', 'Alicia (VRM0)': 'alicia' };
 
 export function createPanel(engine: Engine, state: { model: string; preset: string }, onError: (e: unknown) => void) {
   const pane = new Pane({ title: 'TSL PBR-NPR', container: document.getElementById('panel')! }) as any;

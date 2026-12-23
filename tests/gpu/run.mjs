@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { frame, shot, start } from './harness.mjs';
 import { pbr } from './pbr.mjs';
+import { cross } from './cross.mjs';
 
 const W = 256, H = 256; // 宽 256 → 行字节天然对齐
 const FACE = 1, SKIN = 2, CLOTH = 8, OUTLINE = 15;
@@ -196,6 +197,7 @@ const suites = {
     }));
   },
   pbr: (open) => pbr(open, { check, clean }), // PBR-01~08，PBR=04 可只跑一项
+  cross: (open) => cross(open, { check, clean }), // 跨角色准入
   async perf(open) {
     // 只验证计量本身与 DrawCall 预算（≤60/角色）。软件渲染的毫秒数不代表真机，不设门槛
     const all = process.env.MODEL ? [process.env.MODEL] : ['pixiv-sample', 'seed-san', 'alicia'];

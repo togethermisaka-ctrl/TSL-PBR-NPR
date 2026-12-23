@@ -13,7 +13,7 @@ export type N = any;
 const T = TSL as any;
 
 export const {
-  Fn, If, uniform, uniformArray, attribute, texture, property, select, varying,
+  Fn, If, uniform, attribute, texture, property, select, varying,
   float, int, vec2, vec3, vec4, mat3,
   abs, acos, asin, atan, clamp, cross, dot, exp, floor, fract, fwidth, length, max, min, mix,
   normalize, pow, refract, saturate, sign, smoothstep, sqrt, step, luminance, floatBitsToUint,
@@ -26,7 +26,6 @@ export const {
   mrt, renderOutput,
   // PBR 扩展：清漆 / 透射
   clearcoat, clearcoatNormalView, cameraPosition, normalWorld, log2, textureBicubicLevel,
-  textureLevel, frontFacing, faceDirection,
   ior, thickness, transmission, attenuationColor, attenuationDistance, specularColorBlended, specularF90,
 } = T as Record<string, N>;
 

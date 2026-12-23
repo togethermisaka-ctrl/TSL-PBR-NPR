@@ -1,7 +1,7 @@
 import { Box3, Group, Mesh, Vector3, type BufferGeometry, type Material } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { extractMaps, setupPart } from '../assets/CharacterLoader';
-import type { MatKind } from '../assets/classifier';
+import type { MatKind } from '../tsl/semantics';
 import type { SharedTextures } from '../tsl/materials/characterMaterial';
 
 /** 校准资产按声明的 PBR 参数归类，不看材质名 */

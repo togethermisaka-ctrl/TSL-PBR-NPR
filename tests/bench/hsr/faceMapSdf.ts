@@ -1,6 +1,6 @@
 import type { Texture } from 'three/webgpu';
-import { clamp, dot, float, max, min, normalize, pow, smoothstep, step, vec2, type N } from '../compat';
-import { U } from '../uniforms';
+import { clamp, dot, float, max, min, normalize, pow, smoothstep, step, vec2, type N } from '../../../src/tsl/compat';
+import { U } from '../../../src/tsl/uniforms';
 import { bicubic } from './bicubic';
 
 export interface FaceMapResult {

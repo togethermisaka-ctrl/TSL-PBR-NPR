@@ -6,7 +6,7 @@ import {
   Fn, If, bloom, colorToDirection, directionToColor, emissive, floatBitsToUint, float, fxaa, int, length, luminance, mix, mrt,
   normalView, output, renderOutput, screenUV, select, smoothstep, texture, uniform, vec2, vec3, vec4, type N,
 } from '../compat';
-import { PerfMonitor, type PassName } from '../../engine/PerfMonitor';
+import { PerfMonitor, type PassName } from './PerfMonitor';
 import { depthRim } from '../nodes/depthRim';
 import { gtTonemap } from '../nodes/gtTonemap';
 import { linearDepth } from '../nodes/space';

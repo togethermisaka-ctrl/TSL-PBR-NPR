@@ -3,7 +3,7 @@ import {
   Color, DataTexture, LinearFilter, Mesh, MeshBasicNodeMaterial, PlaneGeometry, RepeatWrapping, SphereGeometry, SRGBColorSpace, Vector3,
 } from 'three/webgpu';
 import { setupPart } from '../assets/CharacterLoader';
-import type { MatKind } from '../assets/classifier';
+import type { MatKind } from '../tsl/semantics';
 import type { Engine } from '../engine/Engine';
 import type { SourceMaps } from '../tsl/materials/characterMaterial';
 import { LAYER } from '../tsl/pipeline/AnimePipeline';

@@ -1,3 +1,4 @@
+import { PROFILES } from './characters';
 import { Engine } from './engine/Engine';
 import { U } from './tsl/uniforms';
 import { createPanel } from './ui/panel';
@@ -15,7 +16,7 @@ try {
   const canvas = document.createElement('canvas');
   document.body.prepend(canvas);
   const ci = flag('ci');
-  const engine = new Engine(canvas, { ci, forceWebGL: flag('forceWebGL'), lookdev: q.get('mode') === 'lookdev', perf: !ci || flag('perf') });
+  const engine = new Engine(canvas, { ci, forceWebGL: flag('forceWebGL'), lookdev: q.get('mode') === 'lookdev', perf: !ci || flag('perf'), profiles: PROFILES });
   await engine.init();
   if (engine.isWebGPU) {
     (engine.renderer.backend as any).device.lost.then((i: GPUDeviceLostInfo) => fail(new Error(`GPU 设备丢失（${i.reason}）：${i.message}`)));

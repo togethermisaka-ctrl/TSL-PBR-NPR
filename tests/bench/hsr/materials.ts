@@ -2,17 +2,18 @@ import {
   AddEquation, BackSide, CustomBlending, DoubleSide, LessDepth, MeshBasicNodeMaterial, OneFactor, SrcColorFactor, Vector4, ZeroFactor, type Texture,
 } from 'three/webgpu';
 import {
-  attribute, clamp, dot, faceDirection, float, floor, frontFacing, max, min, mix, mrt, normalize, output, pow, saturate,
-  textureLevel, uniformArray, uv, vec2, vec3, vec4, cameraPosition, positionLocal, positionWorld, type N,
-} from '../compat';
-import { bicubic } from '../nodes/bicubic';
-import { faceMapSdf } from '../nodes/faceMapSdf';
-import { characterClipPos } from '../nodes/space';
-import { U } from '../uniforms';
+  attribute, clamp, dot, float, floor, max, min, mix, mrt, normalize, output, pow, saturate,
+  uv, vec2, vec3, vec4, cameraPosition, positionLocal, positionWorld, type N,
+} from '../../../src/tsl/compat';
+import { faceDirection, frontFacing, textureLevel, uniformArray } from './tsl';
+import { bicubic } from './bicubic';
+import { faceMapSdf } from './faceMapSdf';
+import { characterClipPos } from '../../../src/tsl/nodes/space';
+import { U } from '../../../src/tsl/uniforms';
 
 
 /**
- * 社区 HSR Shader 1.07 节点图的 TSL 对照分支，只供 Blender 对照研究，角色主路径不引用。
+ * 社区 HSR Shader 1.07 节点图的 TSL 对照分支，只供 Blender 对照研究，核心（src/）不得引用。
  * 公式逐条来自节点图；数值参数由导出清单传入，不在这里写死某个角色。
  */
 export interface HsrMaps { color: Texture; lightMap?: Texture; ramp: Texture; faceMap?: Texture }
